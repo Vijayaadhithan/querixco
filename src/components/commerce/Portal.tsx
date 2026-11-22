@@ -11,6 +11,7 @@ import {
   Footprints,
   Watch,
 } from "lucide-react";
+import { listLive, liveStatus, newLive, openLive } from "@/features/commerce/client";
 import { CommerceHeader } from "./CommerceChrome";
 import { STOREFRONTS, type StorefrontID } from "@/features/commerce/storefronts";
 import {
@@ -330,38 +331,93 @@ export function PortalGate({
   );
 }
 const ICONS = { clothing: ShoppingBag, beauty: Sparkles, footwear: Footprints, fashion: Watch };
+function CategoryEntry({ id }: { id: StorefrontID }) {
+  const [resume, setResume] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const category = STOREFRONTS[id];
+  const Icon = ICONS[id];
+  useEffect(() => {
+    let mounted = true;
+    async function checkHistory() {
+      try {
+        const status = await liveStatus(id);
+        if (!mounted) return;
+        if (status.active) setResume("active");
+        else {
+          const page = await listLive(id);
+          if (mounted) setResume(page.conversations.find((item) => !item.is_empty)?.id ?? null);
+        }
+        if (mounted) setReady(true);
+      } catch {
+        // The category link still opens the normal reconnect flow.
+      }
+    }
+    void checkHistory();
+    return () => {
+      mounted = false;
+    };
+  }, [id]);
+  async function enter(fresh: boolean) {
+    setBusy(true);
+    setError("");
+    try {
+      if (fresh) await newLive(id);
+      else if (resume && resume !== "active") await openLive(resume, id);
+      window.location.assign("/" + id);
+    } catch {
+      setError("Could not open this chat. Try again.");
+      setBusy(false);
+    }
+  }
+  return (
+    <article className="portal-category">
+      <div className="portal-category-top">
+        <span className="portal-icon">
+          <Icon size={24} />
+        </span>
+      </div>
+      <h2>{category.label}</h2>
+      <p>Try “{category.prompts[0]}”</p>
+      <div className="portal-category-actions">
+        {ready ? (
+          <>
+            {resume && (
+              <button disabled={busy} onClick={() => void enter(false)}>
+                Continue chat <ArrowRight size={16} />
+              </button>
+            )}
+            <button disabled={busy} onClick={() => void enter(true)}>
+              Start new chat <ArrowRight size={16} />
+            </button>
+          </>
+        ) : (
+          <a href={`/${id}`}>
+            Open {category.label} <ArrowRight size={16} />
+          </a>
+        )}
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </article>
+  );
+}
 export function Workspace() {
   const user = usePortalUser()!;
   return (
     <PortalFrame>
       <PortalAccountBar user={user} />
       <section className="portal-heading">
-        <span className="portal-eyebrow">YOUR TESTING WORKSPACE</span>
-        <h1>Hello, {user.name}.</h1>
-        <p>Choose a category and tell us what you’re looking for.</p>
+        <h1>Your shopping workspace</h1>
+        <p>Choose a category to start or continue a conversation.</p>
       </section>
       {user.storefronts.length ? (
         <div className="portal-category-grid">
           {(Object.keys(STOREFRONTS) as StorefrontID[])
             .filter((id) => user.storefronts.includes(id))
-            .map((id) => {
-              const Icon = ICONS[id];
-              return (
-                <a className="portal-category" href={`/${id}`} key={id}>
-                  <div className="portal-category-top">
-                    <span className="portal-icon">
-                      <Icon size={24} />
-                    </span>
-                  </div>
-                  <h2>{STOREFRONTS[id].label}</h2>
-                  <p>“{STOREFRONTS[id].prompts[0]}”</p>
-                  <span className="portal-category-link">
-                    Start exploring
-                    <ArrowRight size={18} />
-                  </span>
-                </a>
-              );
-            })}
+            .map((id) => (
+              <CategoryEntry key={id} id={id} />
+            ))}
         </div>
       ) : (
         <div className="portal-card portal-empty">

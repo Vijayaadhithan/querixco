@@ -137,6 +137,7 @@ function queryString(filters: QueryFilters, cursor: string | null, includeFacets
 
   if (cursor) params.set("cursor", cursor);
   if (cursor || !includeFacets) params.set("include_facets", "false");
+  if (filters.exactPhrase && filters.query) params.set("exact_phrase", "true");
   if (filters.query) params.set("query", filters.query.slice(0, 1000));
   if (filters.outcome) params.set("outcome", filters.outcome);
   if (filters.category) params.set("category", filters.category.slice(0, 191));

@@ -57,11 +57,17 @@ export function DashboardView({
         ["catalog", "Catalog & reports"],
       ];
   const drill = queryDrilldown(dashboard, company, audience, currentHref);
-  const queryHref = (outcome?: QueryOutcome) =>
+  const queryHref = (
+    outcome?: QueryOutcome,
+    interval?: { from: string; to: string },
+    phrase?: string,
+  ) =>
     stale
       ? undefined
       : queryDrilldown(dashboard, company, audience, currentHref, outcome, {
           textSearchMetric: !internal,
+          interval,
+          phrase,
         }).href;
   const applied = dashboard.filtering.applied;
   return (
@@ -75,13 +81,13 @@ export function DashboardView({
               : "See what customers search for and where discovery falls short."}
           </p>
         </div>
+        <SnapshotBadge snapshot={dashboard.snapshot} status={status} />
         {internal && (
           <a href="/internal/analytics" className="analytics-secondary-link">
             Switch company <ArrowRight size={15} />
           </a>
         )}
       </header>
-      <SnapshotBadge snapshot={dashboard.snapshot} status={status} />
       <nav className="analytics-view-tabs" aria-label="Dashboard sections">
         {tabs.map(([id, label]) => (
           <button key={id} aria-pressed={view === id} onClick={() => onViewChange(id)}>
@@ -145,7 +151,7 @@ export function DashboardView({
             audience={audience}
             mode={view}
             slowestHref={
-              internal && view === "performance" && !stale
+              internal && !stale
                 ? queryDrilldown(dashboard, company, audience, currentHref, undefined, {
                     sortBy: "duration",
                   }).href
@@ -157,7 +163,8 @@ export function DashboardView({
             <div className="analytics-overview-actions">
               {queryHref("zero_result") && (
                 <a href={queryHref("zero_result")}>
-                  Review searches without results <ArrowRight size={15} />
+                  Review {internal ? "requests" : "searches"} without results{" "}
+                  <ArrowRight size={15} />
                 </a>
               )}
               {internal && queryHref("failure") && (

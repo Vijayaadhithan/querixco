@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { InternalQueryDetails } from "./queries/InternalQueryDetails";
 import { formatDateTime, humanizeKey } from "@/features/analytics/lib/format";
 import type { CompanyQueryRecord, InternalQueryRecord } from "@/features/analytics/model/types";
@@ -7,6 +7,7 @@ type QueryRecord = CompanyQueryRecord | InternalQueryRecord;
 
 export function QueryTable({ items, internal }: { items: QueryRecord[]; internal: boolean }) {
   const safeItems = items.filter(isQueryRecord);
+  const [inspected, setInspected] = useState<InternalQueryRecord | null>(null);
 
   return (
     <>
@@ -19,9 +20,17 @@ export function QueryTable({ items, internal }: { items: QueryRecord[]; internal
             {internal ? <InternalTableHeaders /> : <CompanyTableHeaders />}
           </thead>
           <tbody className="divide-y divide-workspace-line">
-            {safeItems.map((item, index) => (
-              <QueryTableRow key={queryKey(item, index)} item={item} internal={internal} />
-            ))}
+            {safeItems.map((item, index) =>
+              internal ? (
+                <InternalQueryTableRow
+                  key={queryKey(item, index)}
+                  item={item as InternalQueryRecord}
+                  onInspect={setInspected}
+                />
+              ) : (
+                <CompanyQueryTableRow key={queryKey(item, index)} item={item} />
+              ),
+            )}
           </tbody>
         </table>
       </div>
@@ -77,7 +86,16 @@ export function QueryTable({ items, internal }: { items: QueryRecord[]; internal
                       value={internalItem.performance?.cache?.result_hit}
                     />
                   </div>
-                  <InternalQueryDetails item={internalItem} />
+                  <button
+                    className="analytics-details-toggle"
+                    aria-haspopup="dialog"
+                    onClick={(event) => {
+                      event.currentTarget.focus({ preventScroll: true });
+                      setInspected(internalItem);
+                    }}
+                  >
+                    Inspect request
+                  </button>
                 </>
               ) : (
                 <>
@@ -92,13 +110,77 @@ export function QueryTable({ items, internal }: { items: QueryRecord[]; internal
           );
         })}
       </div>
+      {internal && inspected && safeItems.includes(inspected) && (
+        <RequestPanel item={inspected} onClose={() => setInspected(null)} />
+      )}
     </>
   );
 }
 
-function QueryTableRow({ item, internal }: { item: QueryRecord; internal: boolean }) {
-  if (internal) return <InternalQueryTableRow item={item as InternalQueryRecord} />;
+function RequestPanel({ item, onClose }: { item: InternalQueryRecord; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current!;
+    const trigger = document.activeElement;
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected)
+        trigger.focus({ preventScroll: true });
+    };
+  }, []);
+  const stages = Object.entries(item.performance?.stages_ms ?? {}).filter(
+    (s): s is [string, number] => typeof s[1] === "number" && Number.isFinite(s[1]),
+  );
+  return (
+    <dialog
+      ref={ref}
+      className="analytics-request-panel"
+      aria-labelledby="request-panel-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+    >
+      <header>
+        <h2 id="request-panel-title">Request details</h2>
+        <button type="button" onClick={onClose}>
+          Back to requests
+        </button>
+      </header>
+      <h3>{textValue(item.query, "Query unavailable")}</h3>
+      <OutcomeBadge outcome={item.outcome} />
+      <dl className="request-facts">
+        <MobileMetric label="Time" value={formatDateTime(item.created_at)} />
+        <MobileMetric
+          label="Execution path"
+          value={textValue(item.performance?.execution_path, "Unavailable")}
+        />
+        <MobileMetric
+          label="Response time"
+          value={formatDuration(item.performance?.total_server_duration_ms)}
+        />
+      </dl>
+      {stages.length > 0 && (
+        <section>
+          <h3>Recorded stage timings</h3>
+          <dl className="request-facts">
+            {stages.map(([stage, ms]) => (
+              <MobileMetric
+                key={stage}
+                label={humanizeKey(stage.replace(/_ms$/, ""))}
+                value={formatDuration(ms)}
+              />
+            ))}
+          </dl>
+        </section>
+      )}
+      <InternalQueryDetails item={item} defaultOpen />
+    </dialog>
+  );
+}
 
+function CompanyQueryTableRow({ item }: { item: QueryRecord }) {
   const count = resultCount(item);
   const query = textValue(item.query, "Query unavailable");
   const normalizedQuery = textValue(item.normalized_query);
@@ -171,8 +253,13 @@ function InternalTableHeaders() {
   );
 }
 
-function InternalQueryTableRow({ item }: { item: InternalQueryRecord }) {
-  const [expanded, setExpanded] = useState(false);
+function InternalQueryTableRow({
+  item,
+  onInspect,
+}: {
+  item: InternalQueryRecord;
+  onInspect: (item: InternalQueryRecord) => void;
+}) {
   const query = textValue(item.query, "Query unavailable");
   const normalizedQuery = textValue(item.normalized_query);
 
@@ -187,10 +274,13 @@ function InternalQueryTableRow({ item }: { item: InternalQueryRecord }) {
           <FilterChips filters={item.filters} requestKind={item.request_kind} />
           <button
             className="analytics-details-toggle"
-            aria-expanded={expanded}
-            onClick={() => setExpanded(!expanded)}
+            aria-haspopup="dialog"
+            onClick={(event) => {
+              event.currentTarget.focus({ preventScroll: true });
+              onInspect(item);
+            }}
           >
-            {expanded ? "Close request details" : "Inspect request"}
+            Inspect request
           </button>
         </td>
         <td className="whitespace-nowrap px-4 py-4 text-workspace-muted">
@@ -210,13 +300,6 @@ function InternalQueryTableRow({ item }: { item: InternalQueryRecord }) {
           {formatInternalResults(item)}
         </td>
       </tr>
-      {expanded && (
-        <tr>
-          <td colSpan={6} className="px-4 pb-4">
-            <InternalQueryDetails item={item} defaultOpen />
-          </td>
-        </tr>
-      )}
     </>
   );
 }

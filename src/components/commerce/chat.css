@@ -1240,7 +1240,101 @@
 .comparison-listing-link {
   display: block;
   padding: 6px 0;
-  color: var(--c-accent);
+  color: var(--c-link);
   font-size: 12px;
   text-decoration: underline;
+}
+
+.product-facts {
+  display: flex;
+  gap: 6px 14px;
+  flex-wrap: wrap;
+  margin-block: 8px;
+}
+.product-facts dt,
+.commerce-comparison th small {
+  display: block;
+  color: var(--c-muted);
+  font-size: 11px;
+  text-transform: capitalize;
+}
+.product-facts dd {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.product-compare-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.product-compare-choice input {
+  accent-color: var(--c-accent);
+}
+.product-shared-reason {
+  font-size: 13px;
+  color: var(--c-muted);
+  margin-block: 6px 14px;
+}
+.product-compare-tray {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+}
+.product-compare-tray div {
+  min-width: 0;
+}
+.product-compare-tray strong,
+.product-compare-tray span {
+  display: block;
+  font-size: 12px;
+}
+.product-compare-tray span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--c-muted);
+}
+.product-compare-tray button {
+  flex-shrink: 0;
+  border-radius: 8px;
+  background: #2856b6;
+  color: white;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+.product-compare-tray button:disabled {
+  opacity: 0.55;
+}
+@media (max-width: 640px) {
+  .chat-toolbar-actions .chat-delete-current {
+    display: none;
+  }
+  .commerce-chat-page .commerce-comparison table {
+    min-width: 0;
+    font-size: 13px;
+    table-layout: fixed;
+    width: 100%;
+  }
+  .commerce-chat-page .commerce-comparison :is(th, td) {
+    padding: 8px;
+    font-size: 12px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .commerce-chat-page .commerce-comparison thead th:first-child {
+    width: 25%;
+  }
+  .commerce-comparison th span {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
 }

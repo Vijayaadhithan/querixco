@@ -81,6 +81,17 @@ export function decodeDashboard(value: unknown): AnalyticsDashboard {
   record(overview.summary, "overview summary");
   record(overview.breakdowns, "overview breakdowns");
   decodeGraph(overview.main_graph);
+  if (root.filtered_insights) {
+    const insights = record(root.filtered_insights, "filtered insights");
+    if (insights.filtered_no_result_phrases) {
+      const ranking = record(insights.filtered_no_result_phrases, "no-result phrase report");
+      for (const item of array(ranking.data, "no-result phrases")) {
+        const row = record(item, "ranked phrase");
+        string(row.query, "ranked phrase text");
+        finiteNumber(row.count, "ranked phrase count");
+      }
+    }
+  }
   if (metadata.audience === "internal") {
     record(overview.token_usage_by_operation, "operation token usage");
     record(overview.stage_latency, "stage latency");
@@ -175,6 +186,16 @@ function decodeGraph(value: unknown): void {
   string(graph.timezone, "graph timezone");
   stringArray(graph.labels, "graph labels");
   numberArray(graph.values, "graph values");
+  if (graph.intervals !== undefined) {
+    const intervals = array(graph.intervals, "graph intervals");
+    if (intervals.length !== (graph.labels as string[]).length)
+      throw invalidResponse("graph interval count");
+    intervals.forEach((item) => {
+      const interval = record(item, "graph interval");
+      string(interval.from, "interval start");
+      string(interval.to, "interval end");
+    });
+  }
   const series = array(graph.series, "graph series");
   series.forEach((item, index) => {
     const row = record(item, `graph series ${index + 1}`);

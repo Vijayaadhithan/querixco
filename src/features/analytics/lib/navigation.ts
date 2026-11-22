@@ -11,6 +11,7 @@ export const emptyQueryFilters: QueryFilters = {
   sortBy: "created_at",
   sortDirection: "desc",
   query: "",
+  exactPhrase: false,
   outcome: "",
   category: "",
   executionPath: "",
@@ -39,7 +40,9 @@ function exactDate(value: string) {
   return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) &&
     validDate(value.slice(0, 10)) &&
     Number.isFinite(Date.parse(value))
-    ? new Date(value).toISOString()
+    ? new Date(value)
+        .toISOString()
+        .replace(/Z$/, (value.match(/\.\d{3}(\d{1,3})/)?.[1] ?? "") + "Z")
     : "";
 }
 function read<T extends object>(defaults: T, search: string): T {
@@ -95,9 +98,10 @@ export function queryFiltersFromSearch(search: string, audience: AnalyticsAudien
     value.requestKind = "";
   if (!/^\d+$/.test(value.subcategoryId)) value.subcategoryId = "";
   if (audience === "company") value.diagnosticCode = "";
+  if (audience === "internal" || !value.query) value.exactPhrase = false;
   value.exactFrom = exactDate(value.exactFrom ?? "");
   value.exactTo = exactDate(value.exactTo ?? "");
-  if (value.exactFrom && value.exactTo && value.exactFrom > value.exactTo) {
+  if (value.exactFrom && value.exactTo && Date.parse(value.exactFrom) > Date.parse(value.exactTo)) {
     value.exactFrom = "";
     value.exactTo = "";
   }
@@ -144,7 +148,12 @@ export function queryDrilldown(
   audience: AnalyticsAudience,
   back: string,
   outcome?: QueryOutcome,
-  options: { sortBy?: QueryFilters["sortBy"]; textSearchMetric?: boolean } = {},
+  options: {
+    sortBy?: QueryFilters["sortBy"];
+    textSearchMetric?: boolean;
+    phrase?: string;
+    interval?: { from: string; to: string };
+  } = {},
 ): { href?: string; reason?: string } {
   const applied = dashboard.filtering.applied;
   if (outcome && applied.outcome && outcome !== applied.outcome)
@@ -154,6 +163,8 @@ export function queryDrilldown(
       reason:
         "Browse combines request types. Select All activity or Text searches to open matching history.",
     };
+  if (applied.city && applied.city_id == null)
+    return { reason: "Select a city with a recorded ID to open matching history." };
   if (applied.provider || applied.operation)
     return {
       reason:
@@ -167,6 +178,8 @@ export function queryDrilldown(
     return { reason: "An exact reporting range is unavailable for this selection." };
   const filters: QueryFilters = {
     ...emptyQueryFilters,
+    query: options.phrase ?? "",
+    exactPhrase: Boolean(options.phrase),
     sortBy: options.sortBy ?? "created_at",
     includeFilteredResults: !options.textSearchMetric && applied.request_scope === "all",
     requestKind:
@@ -180,6 +193,13 @@ export function queryDrilldown(
     exactFrom: applied.from ? exactDate(applied.from) : "",
     exactTo: applied.to ? exactDate(applied.to) : "",
   };
+  if (options.interval) {
+    const from = exactDate(options.interval.from),
+      to = exactDate(options.interval.to);
+    if (!from || !to || Date.parse(from) > Date.parse(to)) return {};
+    filters.exactFrom = from;
+    filters.exactTo = to;
+  }
   const params = new URLSearchParams(filterSearch(filters));
   params.set("back", back);
   return { href: `${dashboardPath(company, audience)}/queries?${params}` };

@@ -744,3 +744,26 @@
     font-size: 14px;
   }
 }
+
+.portal-category-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-top: auto;
+  padding-top: 18px;
+}
+.portal-category-actions :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 42px;
+  color: var(--c-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+.portal-category-actions > :first-child {
+  color: var(--c-link);
+}
+.portal-category-actions :hover {
+  text-decoration: underline;
+}

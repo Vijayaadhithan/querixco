@@ -42,8 +42,7 @@ import { PortalAccountBar } from "./Portal";
 import { CommerceHeader } from "./CommerceChrome";
 import { Brand } from "@/components/marketing/Brand";
 import { ShoppingFilters } from "./ShoppingFilters";
-import { Comparison, ComparePicker } from "./ProductComparison";
-import { ProductCard } from "./ProductCard";
+import { Comparison, ComparePicker, ProductOptions } from "./ProductComparison";
 import { ConversationHistory } from "./ConversationHistory";
 import { useConversationHistory } from "./use-conversation-history";
 import { PortalDialog } from "./PortalDialog";
@@ -268,32 +267,28 @@ function AssistantResponse({
               />
             )}
             {group.action !== "compare" && (
-              <div
-                className={`chat-product-strip ${group.products.length === 1 ? "is-single" : ""} ${group.action === "details" ? "is-detail" : ""}`}
-                role="region"
-                aria-label="Product options"
-                tabIndex={0}
-              >
-                {group.products.map((product) => (
-                  <ProductCard
-                    key={product.product_id}
-                    product={product}
-                    sample={sample}
-                    details={group.action === "details"}
-                    disabled={disabled}
-                    onDetails={viewDetails ? () => viewDetails(product) : undefined}
-                  />
-                ))}
-              </div>
+              <ProductOptions
+                maximum={
+                  commerce?.preferences.tasks.find((task) => task.id === group.task_id)?.filters
+                    .max_price
+                }
+                group={group}
+                sample={sample}
+                disabled={disabled}
+                onDetails={viewDetails}
+                onSend={onSend}
+              />
             )}
             {actionable && group.products.length > 0 && (
               <div className="chat-suggestions">
-                <ComparePicker
-                  products={choices}
-                  group={group}
-                  disabled={disabled}
-                  onSend={onSend}
-                />
+                {group.action === "compare" && (
+                  <ComparePicker
+                    products={choices}
+                    group={group}
+                    disabled={disabled}
+                    onSend={onSend}
+                  />
+                )}
                 <button
                   disabled={disabled}
                   onClick={() => onSend(`More options for task ${group.task_id}`)}
@@ -910,6 +905,7 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
               </button>
               {portalUser && (
                 <button
+                  className="chat-delete-current"
                   aria-label="Delete chat"
                   disabled={busy || !state.messages.length}
                   onClick={() => setConfirmDelete(true)}
@@ -1037,7 +1033,7 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
                         disabled={busy}
                         onClick={() => void send(starter.text)}
                       >
-                        <small>{starter.kind}</small>
+                        <small>{starter.kind} · Send example</small>
                         <strong>{starter.label}</strong>
                         {starter.label !== starter.text && (
                           <span>

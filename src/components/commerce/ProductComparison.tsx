@@ -1,3 +1,4 @@
+import { ProductCard } from "./ProductCard";
 import { useState } from "react";
 import { attributeText, productPrice, type Product, type Group } from "@/features/commerce/model";
 
@@ -19,21 +20,48 @@ export function Comparison({
   const sizeFields = fields.filter(
     (f) => /(?:^|_)size(?:_|$)/i.test(f) && values(f).some((v) => v !== "Not specified"),
   );
+  // Department labels commonly vary in capitalization and possessive punctuation.
+  // Keep punctuation in sizes, model numbers, and measurements meaningful.
+  const comparable = (field: string, value: string) =>
+    field === "department"
+      ? value.toLowerCase().replace(/[’']/g, "").trim()
+      : value.toLowerCase().trim();
   const differences = fields.filter(
-    (f) => !sizeFields.includes(f) && new Set(values(f).map((v) => v.toLowerCase())).size > 1,
+    (f) => !sizeFields.includes(f) && new Set(values(f).map((v) => comparable(f, v))).size > 1,
   );
   const other = fields.filter((f) => !sizeFields.includes(f) && !differences.includes(f));
   const visible = [...sizeFields, ...differences, ...(expanded ? other : [])];
+  let priceSummary = "";
+  if (products.length === 2) {
+    const [a, b] = products;
+    const amounts = products.map((p) => (p.price.amount?.trim() ? Number(p.price.amount) : NaN));
+    if (
+      amounts.every(Number.isFinite) &&
+      a.price.currency === b.price.currency &&
+      productPrice(a) !== "Price not specified"
+    ) {
+      const gap = Math.abs(amounts[0] - amounts[1]);
+      const cheaper = amounts[0] < amounts[1] ? 1 : 2;
+      const delta = new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: a.price.currency,
+      }).format(gap);
+      priceSummary = gap
+        ? `Option ${cheaper} costs ${delta} less`
+        : "Both options have the same listed price";
+    }
+  }
   return (
     <div className="commerce-comparison" tabIndex={0} role="region" aria-label="Product comparison">
       <table>
-        <caption>Compare supplied listing details</caption>
+        <caption>{priceSummary || "Compare listing details"}</caption>
         <thead>
           <tr>
             <th>Attribute</th>
-            {products.map((product) => (
+            {products.map((product, index) => (
               <th key={product.product_id} scope="col">
-                <span>{product.title}</span>
+                <small>Option {index + 1}</small>
+                <span title={product.title}>{product.title}</span>
                 {onDetails && (
                   <button
                     type="button"
@@ -87,6 +115,121 @@ export function Comparison({
     </div>
   );
 }
+function compareCommand(products: Product[], group: Group, ids: string[]) {
+  const positions = ids.map((id) => products.findIndex((p) => p.product_id === id) + 1);
+  return `Compare option ${positions[0]} and option ${positions[1]} in task ${group.task_id} (referring to ${ids.join(" and ")} in task ${group.task_id})`;
+}
+
+export function ProductOptions({
+  group,
+  maximum,
+  sample,
+  disabled,
+  onDetails,
+  onSend,
+}: {
+  group: Group;
+  maximum?: string | number | null;
+  sample: boolean;
+  disabled: boolean;
+  onDetails?: (p: Product) => void;
+  onSend: (message: string) => void;
+}) {
+  const [chosen, setChosen] = useState<string[]>([]);
+  const { products } = group;
+  const details = group.action === "details";
+  const canCompare = Boolean(onDetails) && products.length > 1 && !details;
+  const common =
+    products.length > 1
+      ? (products[0].why_recommended ?? []).filter((reason) =>
+          products.every((p) => p.why_recommended?.includes(reason)),
+        )
+      : [];
+  const max = maximum == null || maximum === "" ? NaN : Number(maximum);
+  const withinBudget =
+    products.length > 1 &&
+    Number.isFinite(max) &&
+    products.every(
+      (p) =>
+        p.price.currency === "USD" &&
+        Boolean(p.price.amount?.trim()) &&
+        Number(p.price.amount) <= max,
+    );
+  const sharedFacts = common.filter(
+    (reason) =>
+      !withinBudget ||
+      !/^(Its listed historical price is within your|Within your \$)/i.test(reason),
+  );
+  const budgetLabel =
+    Math.round(max * 100) % 100 === 99 ? `under $${Math.ceil(max)}` : `$${max} or less`;
+  return (
+    <>
+      {withinBudget && (
+        <p className="product-shared-reason">
+          <strong>All {products.length} options</strong> are {budgetLabel}.
+        </p>
+      )}
+      {sharedFacts.length > 0 && (
+        <p className="product-shared-reason">
+          <strong>In common</strong> · {sharedFacts.join(" ")}
+        </p>
+      )}
+      <div
+        className={`chat-product-strip ${products.length === 1 ? "is-single" : ""} ${details ? "is-detail" : ""}`}
+        role="region"
+        aria-label="Product options"
+        tabIndex={0}
+      >
+        {products.map((product) => {
+          const selected = chosen.includes(product.product_id);
+          return (
+            <ProductCard
+              key={product.product_id}
+              product={product}
+              sample={sample}
+              details={details}
+              disabled={disabled}
+              showFacts
+              sharedReasons={common}
+              comparison={
+                canCompare
+                  ? {
+                      selected,
+                      disabled: !selected && chosen.length >= 2,
+                      toggle: () =>
+                        setChosen((current) =>
+                          selected
+                            ? current.filter((id) => id !== product.product_id)
+                            : [...current, product.product_id],
+                        ),
+                    }
+                  : undefined
+              }
+              onDetails={onDetails ? () => onDetails(product) : undefined}
+            />
+          );
+        })}
+      </div>
+      {canCompare && chosen.length > 0 && (
+        <div className="product-compare-tray">
+          <div aria-live="polite">
+            <strong>{chosen.length} of 2 selected</strong>
+            {chosen.map((id) => (
+              <span key={id}>{products.find((p) => p.product_id === id)?.title}</span>
+            ))}
+          </div>
+          <button
+            disabled={chosen.length !== 2 || disabled}
+            onClick={() => onSend(compareCommand(products, group, chosen))}
+          >
+            Compare selected products
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
 export function ComparePicker({
   products,
   group,
@@ -102,20 +245,11 @@ export function ComparePicker({
   const [chosen, setChosen] = useState<string[]>([]);
   if (products.length < 2) return null;
   const submit = (ids: string[]) => {
-    const positions = ids.map((id) => products.findIndex((p) => p.product_id === id) + 1);
-    onSend(
-      `Compare option ${positions[0]} and option ${positions[1]} in task ${group.task_id} (referring to ${ids.join(" and ")} in task ${group.task_id})`,
-    );
+    onSend(compareCommand(products, group, ids));
     setOpen(false);
     setChosen([]);
   };
-  if (products.length === 2 && group.action !== "compare")
-    return (
-      <button disabled={disabled} onClick={() => submit(products.map((p) => p.product_id))}>
-        Compare both products
-      </button>
-    );
-  if (products.length === 2 && group.action === "compare") return null;
+  if (products.length === 2) return null;
   return (
     <div className="chat-compare-picker">
       <button aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}>

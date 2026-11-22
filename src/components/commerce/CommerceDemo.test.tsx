@@ -89,8 +89,7 @@ it("keeps products in each chat turn and scopes actions to the latest response",
   await act(async () => starter.click());
   expect(element.querySelectorAll(".chat-turn.assistant .commerce-product")).toHaveLength(4);
   expect(element.querySelector(".commerce-results")).toBeNull();
-  await act(async () => button("Choose products to compare").click());
-  const options = element.querySelectorAll<HTMLInputElement>(".chat-compare-picker input");
+  const options = element.querySelectorAll<HTMLInputElement>(".product-compare-choice input");
   await act(async () => options[1].click());
   await act(async () => options[3].click());
   await act(async () => button("Compare selected products").click());

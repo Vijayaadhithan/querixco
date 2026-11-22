@@ -22,6 +22,7 @@ const outcomes: Array<{ value: QueryOutcome | ""; label: string }> = [
 ];
 
 const filterLabels: Record<string, string> = {
+  exactPhrase: "Exact search phrase",
   cityId: "City",
   subcategoryId: "Subcategory",
   adType: "Listing type",
@@ -82,7 +83,7 @@ export function QueryFilters(props: FilterProps) {
             aria-label="Search query text"
             maxLength={1000}
             value={value.query}
-            onChange={(e) => onChange({ ...value, query: e.target.value })}
+            onChange={(e) => onChange({ ...value, query: e.target.value, exactPhrase: false })}
             placeholder="Find a customer search…"
           />
         </label>

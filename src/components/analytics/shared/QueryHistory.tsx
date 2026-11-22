@@ -365,6 +365,7 @@ function selectionLabel(value: QueryFiltersValue) {
     sortBy: "Sort",
     sortDirection: "Order",
     query: "Text",
+    exactPhrase: "Exact search phrase",
     outcome: "Outcome",
     category: "Category",
     executionPath: "Path",

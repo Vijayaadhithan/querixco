@@ -167,6 +167,7 @@ type DashboardGraphSeries = { name: string; values: number[] };
 export type DashboardMainGraph = {
   title: string;
   chart_type: "line";
+  intervals?: { from: string; to: string }[];
   granularity: "hour" | "day" | "week";
   timezone: string;
   labels: string[];
@@ -205,6 +206,7 @@ export type InternalDashboardOverview = {
     requests: number;
     successful: number;
     failed: number;
+    failed_outcomes?: number;
     zero_results: number;
     success_rate: number;
     average_latency_ms: number;
@@ -380,6 +382,7 @@ export type QuerySortBy =
 export type QuerySortDirection = "asc" | "desc";
 
 export type QueryFilters = {
+  exactPhrase?: boolean;
   sortBy: QuerySortBy;
   sortDirection: QuerySortDirection;
   query: string;

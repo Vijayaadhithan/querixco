@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { ActivityGraph } from "./ActivityGraph";
 import { Activity, ArrowUpRight, CheckCircle2, CircleX, Clock3, SearchX } from "lucide-react";
 import { DashboardModule } from "./DashboardModule";
 import { formatMetricValue, humanizeKey } from "@/features/analytics/lib/format";
@@ -9,12 +10,11 @@ import type {
   InternalDashboardOverview,
   QueryOutcome,
 } from "@/features/analytics/model/types";
-const graphColors = [
-  "var(--color-workspace-blue)",
-  "var(--analytics-series-cyan, #18c7d9)",
-  "var(--analytics-series-soft, #a9c9ff)",
-  "var(--analytics-series-warning, #f4cd86)",
-];
+type HistoryLink = (
+  outcome?: QueryOutcome,
+  interval?: { from: string; to: string },
+  phrase?: string,
+) => string | undefined;
 export function DashboardActivityOverview({
   dashboard,
   audience,
@@ -26,7 +26,7 @@ export function DashboardActivityOverview({
   audience: AnalyticsAudience;
   mode: string;
   slowestHref?: string;
-  queryHref: (outcome?: QueryOutcome) => string | undefined;
+  queryHref: HistoryLink;
 }) {
   const internal = audience === "internal";
   const summary = dashboard.filtered_overview.summary;
@@ -88,7 +88,7 @@ export function DashboardActivityOverview({
           {
             label: "Failed requests",
             link: "Investigate failures",
-            value: summary.failed,
+            value: summary.failed_outcomes ?? summary.failed,
             icon: CircleX,
             href: queryHref("failure"),
           },
@@ -97,9 +97,16 @@ export function DashboardActivityOverview({
             value: summary.p95_latency_ms,
             key: "latency_ms",
             icon: Clock3,
+            link: "View slowest requests",
+            href: slowestHref,
           },
           {
             label: "Requests with no results",
+            detail: humanizeKey(
+              dashboard.filtering.applied.request_scope === "all"
+                ? "all_activity"
+                : dashboard.filtering.applied.request_scope,
+            ),
             link: "Review these requests",
             value: summary.zero_results,
             icon: SearchX,
@@ -133,9 +140,13 @@ export function DashboardActivityOverview({
               : "Results found means a search returned products; it does not measure purchases."}
           </p>
           {internal ? (
-            <ActivityGraph graph={dashboard.filtered_overview.main_graph} />
+            <RequestTrends graph={dashboard.filtered_overview.main_graph} queryHref={queryHref} />
           ) : (
-            <SearchTrends graph={dashboard.filtered_overview.main_graph} />
+            <SearchTrends
+              graph={dashboard.filtered_overview.main_graph}
+              queryHref={queryHref}
+              ranked={<PhraseRanking dashboard={dashboard} queryHref={queryHref} />}
+            />
           )}
         </>
       )}
@@ -149,9 +160,9 @@ export function DashboardActivityOverview({
             {dashboard.filtering.total_records.toLocaleString()} available.
           </p>
           {internal ? (
-            <ActivityGraph graph={dashboard.filtered_overview.main_graph} />
+            <RequestTrends graph={dashboard.filtered_overview.main_graph} queryHref={queryHref} />
           ) : (
-            <SearchTrends graph={dashboard.filtered_overview.main_graph} />
+            <SearchTrends graph={dashboard.filtered_overview.main_graph} queryHref={queryHref} />
           )}
           <DashboardModule
             title="Activity breakdowns"
@@ -193,7 +204,80 @@ export function DashboardActivityOverview({
   );
 }
 
-function SearchTrends({ graph }: { graph: DashboardMainGraph }) {
+function PhraseRanking({
+  dashboard,
+  queryHref,
+}: {
+  dashboard: AnalyticsDashboard;
+  queryHref: HistoryLink;
+}) {
+  const data = dashboard.filtered_insights?.filtered_no_result_phrases?.data;
+  if (!Array.isArray(data)) return null;
+  return (
+    <section className="analytics-ranking">
+      <h3>Top searches with no results</h3>
+      {data.length ? (
+        <ol>
+          {data.slice(0, 5).map(({ query, count }) => {
+            const href =
+              query.length <= 1000 ? queryHref("zero_result", undefined, query) : undefined;
+            return (
+              <li key={query}>
+                {href ? <a href={href}>{query}</a> : <span>{query}</span>}
+                <strong>{count.toLocaleString()}</strong>
+              </li>
+            );
+          })}
+        </ol>
+      ) : (
+        <p>No recorded phrases in this selection.</p>
+      )}
+    </section>
+  );
+}
+
+function RequestTrends({
+  graph,
+  queryHref,
+}: {
+  graph: DashboardMainGraph;
+  queryHref: HistoryLink;
+}) {
+  const total = graph.series.find((s) => s.name === "Requests");
+  const failure =
+    graph.series.find((s) => s.name === "Failed outcomes") ??
+    graph.series.find((s) => s.name === "Failed");
+  if (!total || !failure) return <ActivityGraph graph={graph} />;
+  const rate = total.values.map((n, i) => (n > 0 ? (failure.values[i] * 100) / n : NaN));
+  return (
+    <>
+      <ActivityGraph graph={{ ...graph, title: "Request volume", series: [total] }} />
+      <ActivityGraph
+        percent
+        compact
+        graph={{
+          ...graph,
+          title: "Failure rate",
+          series: [{ name: "Failed requests", values: rate }],
+        }}
+        counts={[total, failure]}
+        intervalLink={(i) =>
+          graph.intervals?.[i] ? queryHref("failure", graph.intervals[i]) : undefined
+        }
+        linkLabel="Open failed requests"
+      />
+    </>
+  );
+}
+function SearchTrends({
+  graph,
+  queryHref,
+  ranked,
+}: {
+  graph: DashboardMainGraph;
+  queryHref: HistoryLink;
+  ranked?: ReactNode;
+}) {
   const find = (name: string) => graph.series.find((series) => series.name.toLowerCase() === name);
   const searches = find("text searches");
   const zero = find("zero result");
@@ -205,14 +289,22 @@ function SearchTrends({ graph }: { graph: DashboardMainGraph }) {
   const total = find("all search activity");
   return (
     <>
-      <ActivityGraph
-        graph={{
-          ...graph,
-          title: "No-results rate over time",
-          series: [{ name: "Share of text searches", values: rate }],
-        }}
-        percent
-      />
+      <div className="analytics-demand-grid">
+        <ActivityGraph
+          graph={{
+            ...graph,
+            title: "No-results rate over time",
+            series: [{ name: "Share of text searches", values: rate }],
+          }}
+          percent
+          counts={[searches, zero]}
+          intervalLink={(i) =>
+            graph.intervals?.[i] ? queryHref("zero_result", graph.intervals[i]) : undefined
+          }
+          linkLabel="Open no-result searches"
+        />
+        {ranked}
+      </div>
       <ActivityGraph graph={{ ...graph, title: "Text search volume", series: volume }} />
       {total && (
         <details className="analytics-snapshot-reports">
@@ -221,203 +313,6 @@ function SearchTrends({ graph }: { graph: DashboardMainGraph }) {
         </details>
       )}
     </>
-  );
-}
-
-function ActivityGraph({
-  graph,
-  percent = false,
-}: {
-  graph: DashboardMainGraph;
-  percent?: boolean;
-}) {
-  const series = graph.series.filter((item) => item.values.length > 0).slice(0, 4);
-  const allValues = series.flatMap((item) => item.values).filter(Number.isFinite);
-  const max = Math.max(...allValues, 1);
-  const container = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(900);
-  useEffect(() => {
-    if (!container.current || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(([entry]) =>
-      setWidth(Math.max(280, Math.round(entry.contentRect.width))),
-    );
-    observer.observe(container.current);
-    return () => observer.disconnect();
-  }, [series.length, allValues.length]);
-  const format = (value: number | undefined) =>
-    value === undefined || !Number.isFinite(value)
-      ? "—"
-      : percent
-        ? `${Number(value.toFixed(1))}%`
-        : formatMetricValue(value);
-  const height = 260;
-  const padding = { top: 20, right: 20, bottom: 40, left: 46 };
-  const plotWidth = width - padding.left - padding.right;
-  const plotHeight = height - padding.top - padding.bottom;
-  const labelIndexes = graph.labels.length
-    ? Array.from(
-        new Set(
-          (width < 500 ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1]).map((ratio) =>
-            Math.round((graph.labels.length - 1) * ratio),
-          ),
-        ),
-      )
-    : [];
-
-  function point(value: number, index: number, count: number): string {
-    const x = padding.left + (count <= 1 ? plotWidth / 2 : (index / (count - 1)) * plotWidth);
-    const y = padding.top + plotHeight - (Math.max(0, value) / max) * plotHeight;
-    return `${x},${y}`;
-  }
-
-  return (
-    <article className="rounded-lg border border-workspace-line bg-workspace-surface p-4 sm:p-5">
-      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <div>
-          <h3 className="font-semibold text-workspace-ink">{graph.title}</h3>
-          <p className="mt-1 text-xs text-workspace-muted">
-            {humanizeKey(graph.granularity)} intervals · {graph.timezone}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-x-4 gap-y-2">
-          {series.map((item, index) => (
-            <span
-              key={item.name}
-              className="inline-flex items-center gap-1.5 text-xs text-workspace-muted"
-            >
-              <span
-                className="h-2.5 w-2.5 rounded-full"
-                style={{ backgroundColor: graphColors[index] }}
-                aria-hidden="true"
-              />
-              {humanizeKey(item.name)}
-            </span>
-          ))}
-        </div>
-      </div>
-
-      {graph.labels.length > 0 && allValues.length > 0 ? (
-        <div ref={container} className="mt-5 min-w-0">
-          <svg
-            viewBox={`0 0 ${width} ${height}`}
-            className="w-full"
-            role="img"
-            aria-label={`${graph.title} line chart`}
-          >
-            {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
-              const y = padding.top + plotHeight * ratio;
-              const value = percent ? max * (1 - ratio) : Math.round(max * (1 - ratio));
-              return (
-                <g key={ratio}>
-                  <line
-                    x1={padding.left}
-                    x2={width - padding.right}
-                    y1={y}
-                    y2={y}
-                    stroke="var(--color-workspace-line)"
-                  />
-                  <text
-                    x={padding.left - 8}
-                    y={y + 4}
-                    textAnchor="end"
-                    fill="var(--color-workspace-muted)"
-                    fontSize="11"
-                  >
-                    {format(value)}
-                  </text>
-                </g>
-              );
-            })}
-            {series.map((item, seriesIndex) => {
-              const paths: string[][] = [];
-              let segment: string[] = [];
-              item.values.forEach((value, i) => {
-                if (!Number.isFinite(value)) {
-                  segment = [];
-                  return;
-                }
-                if (!segment.length) paths.push(segment);
-                segment.push(point(value, i, graph.labels.length));
-              });
-              return (
-                <g key={item.name} stroke={graphColors[seriesIndex]}>
-                  {paths.map((points, i) => {
-                    if (points.length === 1) {
-                      const [cx, cy] = points[0].split(",");
-                      return (
-                        <circle key={i} cx={cx} cy={cy} r={3} fill={graphColors[seriesIndex]} />
-                      );
-                    }
-                    return (
-                      <polyline
-                        key={i}
-                        points={points.join(" ")}
-                        fill="none"
-                        className="qx-chart-line"
-                        pathLength={1}
-                        strokeWidth="2.5"
-                        strokeLinejoin="round"
-                        strokeLinecap="round"
-                      />
-                    );
-                  })}
-                </g>
-              );
-            })}
-            {labelIndexes.map((index) => {
-              const x =
-                padding.left +
-                (graph.labels.length <= 1
-                  ? plotWidth / 2
-                  : (index / (graph.labels.length - 1)) * plotWidth);
-              return (
-                <text
-                  key={`${graph.labels[index]}-${index}`}
-                  x={x}
-                  y={height - 10}
-                  textAnchor={
-                    index === 0 ? "start" : index === graph.labels.length - 1 ? "end" : "middle"
-                  }
-                  fill="var(--color-workspace-muted)"
-                  fontSize="11"
-                >
-                  {shortLabel(graph.labels[index], graph.timezone)}
-                </text>
-              );
-            })}
-          </svg>
-          <table className="sr-only">
-            <caption>{graph.title} values</caption>
-            <thead>
-              <tr>
-                <th scope="col">Interval</th>
-                {series.map((item) => (
-                  <th key={item.name} scope="col">
-                    {humanizeKey(item.name)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {graph.labels.map((label, index) => (
-                <tr key={`${label}-${index}`}>
-                  <th scope="row">{label}</th>
-                  {series.map((item) => (
-                    <td key={item.name}>{format(item.values[index])}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <p className="mt-5 rounded-md border border-dashed border-workspace-line p-6 text-sm text-workspace-muted">
-          {percent
-            ? "No text searches in this selection to calculate a rate."
-            : "No activity matches the current filters."}
-        </p>
-      )}
-    </article>
   );
 }
 
@@ -500,15 +395,4 @@ function TokenMeasure({
       <dd className="mt-1 font-medium text-workspace-ink">{formatMetricValue(value, valueKey)}</dd>
     </div>
   );
-}
-
-function shortLabel(value: string, timezone: string): string {
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value.slice(0, 12);
-  return new Intl.DateTimeFormat(undefined, {
-    month: "short",
-    day: "numeric",
-    timeZone: value.includes("T") ? timezone : "UTC",
-    ...(value.includes("T") ? { hour: "numeric" } : {}),
-  }).format(parsed);
 }
