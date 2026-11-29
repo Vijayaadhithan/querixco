@@ -644,6 +644,45 @@ it("accepts a correction while finding products, suppresses stale cards and pres
     "For task 1, set maximum price to $99.99",
   );
 });
+it("pins queued references beyond option five to the visible cards in task seven", async () => {
+  let finish!: (reply: client.LiveReply) => void;
+  const first = shoeReply(2, "99.99");
+  const provisional = {
+    ...first.commerce,
+    preferences: {
+      ...first.commerce.preferences,
+      active_task_id: 7,
+      tasks: [{ ...first.commerce.preferences.tasks[0], id: 7 }],
+    },
+    products: Array.from({ length: 10 }, (_, index) => ({
+      ...SAMPLE_PRODUCTS[0],
+      product_id: "amazon:B" + String(index + 1).padStart(9, "0"),
+      title: "Running shoe " + (index + 1),
+      display_position: index + 1,
+    })),
+  };
+  vi.mocked(client.sendLive)
+    .mockImplementationOnce(
+      (_text, _key, emit) =>
+        new Promise((resolve) => {
+          finish = resolve;
+          emit({ type: "commerce", commerce: provisional });
+        }),
+    )
+    .mockResolvedValueOnce(shoeReply(4, "79.99"))
+    .mockResolvedValueOnce(shoeReply(6, "79.99"));
+  await act(async () => root.render(<CommerceDemo storefront="footwear" />));
+  await submitText("Show 10 running shoes");
+  expect(element.querySelectorAll(".commerce-product")).toHaveLength(10);
+  await submitText("Details about option 7 in task 7");
+  await submitText("Compare 8 and 10 in task 7");
+  await act(async () => finish({ ...first, commerce: provisional }));
+  expect(vi.mocked(client.sendLive).mock.calls.map((call) => call[0])).toEqual([
+    "Show 10 running shoes",
+    "Details about option 7 in task 7 (referring to amazon:B000000007 in task 7)",
+    "Compare 8 and 10 in task 7 (referring to amazon:B000000008 and amazon:B000000010 in task 7)",
+  ]);
+});
 it("recovers the original key before draining queued edits after a reload", async () => {
   sessionStorage.setItem(
     "querix-commerce-pending-v1-footwear",

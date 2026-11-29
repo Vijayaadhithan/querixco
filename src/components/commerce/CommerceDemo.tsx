@@ -55,24 +55,60 @@ type Operation = { key: string; message: string; requestText?: string };
 type Pending = Operation & { sessionId?: string; following?: Operation[] };
 
 function pinReference(text: string, commerce?: Commerce | null) {
-  if (!commerce) return text;
-  const ordinals = ["first", "second", "third", "fourth", "fifth"];
+  if (!commerce || /\bamazon:[a-z0-9]{10}\b/i.test(text)) return text;
+  const ordinals =
+    "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth twentieth".split(
+      " ",
+    );
+  const numbers =
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(
+      " ",
+    );
   const positions = new Set<number>();
-  for (const match of text.matchAll(
-    /\b(first|second|third|fourth|fifth)\b|\b(?:option|product|item)\s*#?([1-5])\b/gi,
-  )) {
-    positions.add(match[2] ? Number(match[2]) : ordinals.indexOf(match[1].toLowerCase()) + 1);
-  }
-  if (/\bfirst two\b/i.test(text)) positions.add(2);
-  if (!positions.size) return text;
+  const taskId = /\btask\s+(\d+)\b/i.exec(text)?.[1];
   const groups = latestGroups([{ id: "visible", role: "assistant", content: "", commerce }]);
-  const taskId = /\btask ([1-5])\b/i.exec(text)?.[1];
   const group = taskId
     ? groups.find((g) => g.task_id === Number(taskId))
     : groups.length === 1
       ? groups[0]
       : undefined;
-  const ids = [...positions].map((pos) => group?.products[pos - 1]?.product_id);
+  const references = text
+    .replace(/\btask\s+\d+\b/gi, "")
+    .replace(/\$\s*\d+(?:\.\d+)?|\b(?:us|uk|eu)(?: size)?\s+\d+(?:\.\d+)?/gi, "");
+  const token = new RegExp(
+    String.raw`\bfirst\s+(\d+|${numbers.join("|")})(?=\b)|\b(${ordinals.join("|")})\b|\b(?:option|product|item|choice|number)s?\s*#?\s*(\d+)(?:st|nd|rd|th)?\b|\b(\d+)(?:st|nd|rd|th)\b|\b(last (?:one|option|product|item))\b`,
+    "gi",
+  );
+  for (const match of references.matchAll(token)) {
+    if (match[1]) {
+      const value = match[1].toLowerCase();
+      const end = /^\d+$/.test(value) ? Number(value) : numbers.indexOf(value);
+      if (!group || end < 1 || end > group.products.length) return null;
+      for (let i = 1; i <= end; i++) positions.add(i);
+    } else if (match[5]) {
+      const last = group?.products.at(-1);
+      positions.add(last?.display_position ?? group?.products.length ?? 0);
+    } else {
+      positions.add(
+        match[3] || match[4]
+          ? Number(match[3] ?? match[4])
+          : ordinals.indexOf(match[2].toLowerCase()) + 1,
+      );
+    }
+  }
+  if (/^\s*compare\b/i.test(references)) {
+    for (const match of references.matchAll(
+      /\b(?:compare|and|with|vs\.?)\s+(\d+)(?!\d|[.%]\d)\b/gi,
+    )) {
+      positions.add(Number(match[1]));
+    }
+  }
+  if (!positions.size) return text;
+  const ids = [...positions].map(
+    (position) =>
+      group?.products.find((p, index) => (p.display_position ?? index + 1) === position)
+        ?.product_id,
+  );
   if (!group || ids.some((id) => !id)) return null;
   return `${text} (referring to ${ids.join(" and ")} in task ${group.task_id})`;
 }
@@ -347,6 +383,7 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
   const [showContext, setShowContext] = useState(false);
   const [awayFromBottom, setAwayFromBottom] = useState(false);
   const inFlight = useRef<Pending | null>(null);
+  const queuedReference = useRef<Commerce | null>(null);
   const controller = useRef<AbortController | null>(null);
   const thread = useRef<HTMLDivElement>(null);
   const followTail = useRef(true);
@@ -356,7 +393,9 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
   const lock = useRef(true);
 
   const input = useRef<HTMLTextAreaElement>(null);
-  const lastResponse = [...state.messages].reverse().find((message) => message.commerce);
+  const newestFirst = [...state.messages].reverse();
+  const lastResponse = newestFirst.find((message) => message.commerce);
+  const lastProductResponse = newestFirst.find((message) => message.commerce?.products.length);
   const tasks = state.preferences.tasks;
   // Preserve the displayed choices for each turn, including restored conversations.
   const choicesByTask = new Map<number, Group>();
@@ -551,11 +590,15 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
       if (lock.current) {
         const active = inFlight.current;
         if (retry || !active || !controller.current || controller.current.signal.aborted) return;
-        const requestText = pinReference(text, streamCommerce ?? lastResponse?.commerce);
+        const visible = streamCommerce?.products.length
+          ? streamCommerce
+          : (queuedReference.current ?? lastProductResponse?.commerce);
+        const requestText = pinReference(text, visible);
         if (!requestText || new TextEncoder().encode(requestText).length > 4000) {
           setError("Name the item or task you mean before sending this follow-up.");
           return;
         }
+        queuedReference.current = visible ?? null;
         const next = { key: crypto.randomUUID(), message: text, requestText };
         savePending({ ...active, following: [...(active.following ?? []), next] });
         followTail.current = true;
@@ -694,6 +737,7 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
         lock.current = false;
         setBusy(false);
         controller.current = null;
+        queuedReference.current = null;
         setStreamText("");
         setStreamCommerce(null);
         setProgress("");
@@ -703,7 +747,7 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
     [
       pending,
       streamCommerce,
-      lastResponse,
+      lastProductResponse,
       mode,
       retryAt,
       state,

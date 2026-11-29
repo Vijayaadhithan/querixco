@@ -41,7 +41,8 @@ export function Comparison({
       productPrice(a) !== "Price not specified"
     ) {
       const gap = Math.abs(amounts[0] - amounts[1]);
-      const cheaper = amounts[0] < amounts[1] ? 1 : 2;
+      const cheaper =
+        amounts[0] < amounts[1] ? (a.display_position ?? 1) : (b.display_position ?? 2);
       const delta = new Intl.NumberFormat("en-US", {
         style: "currency",
         currency: a.price.currency,
@@ -60,7 +61,7 @@ export function Comparison({
             <th>Attribute</th>
             {products.map((product, index) => (
               <th key={product.product_id} scope="col">
-                <small>Option {index + 1}</small>
+                <small>Option {product.display_position ?? index + 1}</small>
                 <span title={product.title}>{product.title}</span>
                 {onDetails && (
                   <button
@@ -116,7 +117,10 @@ export function Comparison({
   );
 }
 function compareCommand(products: Product[], group: Group, ids: string[]) {
-  const positions = ids.map((id) => products.findIndex((p) => p.product_id === id) + 1);
+  const positions = ids.map((id) => {
+    const index = products.findIndex((p) => p.product_id === id);
+    return products[index]?.display_position ?? index + 1;
+  });
   return `Compare option ${positions[0]} and option ${positions[1]} in task ${group.task_id} (referring to ${ids.join(" and ")} in task ${group.task_id})`;
 }
 
