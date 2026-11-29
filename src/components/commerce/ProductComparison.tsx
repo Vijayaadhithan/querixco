@@ -130,6 +130,7 @@ export function ProductOptions({
   sample,
   disabled,
   onDetails,
+  onSimilar,
   onSend,
 }: {
   group: Group;
@@ -137,6 +138,7 @@ export function ProductOptions({
   sample: boolean;
   disabled: boolean;
   onDetails?: (p: Product) => void;
+  onSimilar?: (p: Product) => void;
   onSend: (message: string) => void;
 }) {
   const [chosen, setChosen] = useState<string[]>([]);
@@ -168,21 +170,16 @@ export function ProductOptions({
     Math.round(max * 100) % 100 === 99 ? `under $${Math.ceil(max)}` : `$${max} or less`;
   return (
     <>
-      {withinBudget && (
-        <p className="product-shared-reason">
-          <strong>All {products.length} options</strong> are {budgetLabel}.
-        </p>
-      )}
+      {withinBudget && <p className="product-shared-reason">All options are {budgetLabel}.</p>}
       {sharedFacts.length > 0 && (
         <p className="product-shared-reason">
           <strong>In common</strong> · {sharedFacts.join(" ")}
         </p>
       )}
       <div
-        className={`chat-product-strip ${products.length === 1 ? "is-single" : ""} ${details ? "is-detail" : ""}`}
+        className={`chat-product-grid ${products.length === 1 ? "is-single" : ""} ${details ? "is-detail" : ""}`}
         role="region"
         aria-label="Product options"
-        tabIndex={0}
       >
         {products.map((product) => {
           const selected = chosen.includes(product.product_id);
@@ -210,6 +207,7 @@ export function ProductOptions({
                   : undefined
               }
               onDetails={onDetails ? () => onDetails(product) : undefined}
+              onSimilar={onSimilar ? () => onSimilar(product) : undefined}
             />
           );
         })}

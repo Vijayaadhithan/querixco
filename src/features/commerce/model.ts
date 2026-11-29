@@ -20,12 +20,14 @@ export type Task = {
   };
 };
 type Preferences = { active_task_id?: number | null; tasks: Task[] };
+type SearchPage = { page_size?: number };
 export type Group = {
   task_id: number;
   query?: string;
   action: string;
   reply: string;
   products: Product[];
+  search?: SearchPage | null;
 };
 export type Commerce = {
   action: string;
@@ -41,6 +43,7 @@ export type Commerce = {
   preferences: Preferences;
   products: Product[];
   groups?: Group[];
+  search?: SearchPage | null;
   state_version?: number;
 };
 export type Message = {
@@ -115,6 +118,7 @@ export function latestGroups(messages: Message[]): Group[] {
       action: commerce.action,
       reply: commerce.reply ?? "",
       products: commerce.products,
+      search: commerce.search,
     },
   ];
 }

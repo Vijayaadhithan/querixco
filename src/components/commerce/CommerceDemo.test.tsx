@@ -683,6 +683,93 @@ it("pins queued references beyond option five to the visible cards in task seven
     "Compare 8 and 10 in task 7 (referring to amazon:B000000008 and amazon:B000000010 in task 7)",
   ]);
 });
+it("shows every card and sends the chosen batch size and a similar-item follow-up to the right task", async () => {
+  const products = Array.from({ length: 20 }, (_, index) => ({
+    ...SAMPLE_PRODUCTS[0],
+    product_id: "amazon:B" + String(index + 1).padStart(9, "0"),
+    title: "Jacket " + (index + 1),
+    display_position: index + 1,
+  }));
+  const preferences = {
+    active_task_id: 7,
+    tasks: [
+      { id: 2, query: "shirts", filters: {} },
+      { id: 7, query: "jackets", filters: {} },
+    ],
+  };
+  const initial = {
+    action: "multi",
+    preferences,
+    products: products.slice(0, 13),
+    groups: [
+      {
+        task_id: 2,
+        query: "shirts",
+        action: "recommend",
+        products: products.slice(10, 13),
+        reply: "Shirt results",
+      },
+      {
+        task_id: 7,
+        query: "jackets",
+        action: "recommend",
+        products: products.slice(0, 10),
+        reply: "Jacket results",
+        search: { page_size: 10 },
+      },
+    ],
+  };
+  vi.mocked(client.connectLive).mockResolvedValueOnce({
+    sessionId: "test-session",
+    conversationId: "test-chat",
+    preferences,
+    messages: [{ id: 2, role: "assistant", content: "First results", commerce: initial }],
+  });
+  const next = { action: "recommend", preferences, products, search: { page_size: 20 } };
+  vi.mocked(client.sendLive)
+    .mockResolvedValueOnce({ message_id: 4, reply: "More jackets", commerce: next })
+    .mockResolvedValueOnce({
+      message_id: 6,
+      reply: "Listing details",
+      commerce: { ...next, action: "details", products: [products[6]] },
+    })
+    .mockResolvedValueOnce({
+      message_id: 8,
+      reply: "Similar jackets",
+      commerce: { ...next, products: products.slice(13) },
+    });
+  await act(async () => root.render(<CommerceDemo storefront="clothing" />));
+  const jackets = element.querySelector('section[aria-label="jackets"]')!;
+  expect(jackets.querySelectorAll(".chat-product-grid .commerce-product")).toHaveLength(10);
+  expect(jackets.textContent).toContain("10 options in this batch");
+  expect(element.querySelector('section[aria-label="shirts"]')?.textContent).toContain(
+    "3 options in this batch",
+  );
+  const select = jackets.querySelector<HTMLSelectElement>("select")!;
+  expect(select.value).toBe("10");
+  expect(select.options).toHaveLength(20);
+  await act(async () => {
+    select.value = "20";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await act(async () => button("Show 20 more").click());
+  expect(vi.mocked(client.sendLive).mock.calls[0][0]).toBe("Show me 20 more options for task 7");
+  const latest = [...element.querySelectorAll('section[aria-label="jackets"]')].at(-1)!;
+  expect(latest.querySelectorAll(".chat-product-grid .commerce-product")).toHaveLength(20);
+  expect(latest.textContent).toContain("20 options in this batch");
+  expect(element.querySelector(".chat-user-bubble")?.textContent).toBe(
+    "Show me 20 more options for jackets.",
+  );
+  await act(async () => button("View Jacket 7").click());
+  expect(vi.mocked(client.sendLive).mock.calls[1][0]).toBe(
+    "Details about amazon:B000000007 in task 7",
+  );
+  await act(async () => button("Find products similar to Jacket 7").click());
+  expect(vi.mocked(client.sendLive).mock.calls[2][0]).toBe("More like amazon:B000000007 in task 7");
+  expect([...element.querySelectorAll(".chat-user-bubble")].at(-1)?.textContent).toBe(
+    "Show me options like Jacket 7.",
+  );
+});
 it("recovers the original key before draining queued edits after a reload", async () => {
   sessionStorage.setItem(
     "querix-commerce-pending-v1-footwear",

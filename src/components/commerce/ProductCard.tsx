@@ -6,6 +6,7 @@ export function ProductCard({
   sample = false,
   details = false,
   onDetails,
+  onSimilar,
   sharedReasons = [],
   showFacts = false,
   comparison,
@@ -15,6 +16,7 @@ export function ProductCard({
   sample?: boolean;
   details?: boolean;
   onDetails?: () => void;
+  onSimilar?: () => void;
   sharedReasons?: string[];
   showFacts?: boolean;
   comparison?: { selected: boolean; disabled: boolean; toggle: () => void };
@@ -111,14 +113,17 @@ export function ProductCard({
             Compare
           </label>
         )}
-        {onDetails && (
+        {(onDetails || onSimilar) && (
           <button
             className="commerce-card-action"
-            onClick={onDetails}
+            onClick={onSimilar ?? onDetails}
             disabled={disabled}
-            aria-label={`View ${product.title}`}
+            aria-label={
+              onSimilar ? `Find products similar to ${product.title}` : `View ${product.title}`
+            }
           >
-            {sample ? "View details" : "View listing details"} <ArrowUpRight size={15} />
+            {onSimilar ? "Find similar" : sample ? "View details" : "View listing details"}{" "}
+            <ArrowUpRight size={15} />
           </button>
         )}
       </div>

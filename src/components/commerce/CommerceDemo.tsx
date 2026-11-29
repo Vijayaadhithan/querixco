@@ -163,6 +163,18 @@ function storedSample(): Conversation {
   }
 }
 function shopperMessage(text: string, groups: Group[]) {
+  const pageRequest = /^Show me (\d+) more options for task (\d+)$/i.exec(text);
+  if (pageRequest) {
+    const item = groups.find((group) => group.task_id === Number(pageRequest[2]))?.query;
+    return `Show me ${pageRequest[1]} more options${item ? " for " + item : ""}.`;
+  }
+  const similar = /^More like (amazon:[a-z0-9]{10}) in task (\d+)$/i.exec(text);
+  if (similar) {
+    const product = groups
+      .find((group) => group.task_id === Number(similar[2]))
+      ?.products.find((product) => product.product_id === similar[1]);
+    return product ? `Show me options like ${product.title}.` : "Show me similar options.";
+  }
   const action =
     /^(More options for|Cheaper options for|Details about (.+?) in|Compare (.+?) in) task (\d+)(?: \(referring to (.+?) in task \d+\))?$/i.exec(
       text,
@@ -200,6 +212,58 @@ function shopperMessage(text: string, groups: Group[]) {
     "",
   );
 }
+function MoreResults({
+  group,
+  disabled,
+  sample,
+  onSend,
+}: {
+  group: Group;
+  disabled: boolean;
+  sample: boolean;
+  onSend: (message: string) => void;
+}) {
+  const suggested = group.search?.page_size;
+  const [count, setCount] = useState(
+    suggested && Number.isInteger(suggested) && suggested >= 1 && suggested <= 20 ? suggested : 5,
+  );
+  if (sample)
+    return (
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => onSend(`More options for task ${group.task_id}`)}
+      >
+        More options
+      </button>
+    );
+  return (
+    <div className="chat-more-results">
+      <label className="chat-result-quantity">
+        Next batch
+        <select
+          value={count}
+          disabled={disabled}
+          onChange={(event) => setCount(Number(event.target.value))}
+        >
+          {Array.from({ length: 20 }, (_, index) => index + 1).map((size) => (
+            <option key={size} value={size}>
+              {size}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => onSend(`Show me ${count} more options for task ${group.task_id}`)}
+      >
+        Show {count} more
+      </button>
+    </div>
+  );
+}
+
 function AssistantResponse({
   commerce,
   content,
@@ -280,6 +344,28 @@ function AssistantResponse({
                 `Details about ${product.product_id.startsWith("sample:") ? (product.display_position ?? 1) : product.product_id} in task ${group.task_id}`,
               )
           : undefined;
+        const showSimilar =
+          actionable && !sample && group.action === "details"
+            ? (product: Product) =>
+                onSend(`More like ${product.product_id} in task ${group.task_id}`)
+            : undefined;
+        const optionsCount = group.products.length;
+        const hasResultList = optionsCount > 0 && group.action === "recommend";
+        const followUps = actionable && optionsCount > 0 && (
+          <div className="chat-suggestions">
+            {group.action === "compare" && (
+              <ComparePicker products={choices} group={group} disabled={disabled} onSend={onSend} />
+            )}
+            <MoreResults group={group} sample={sample} disabled={disabled} onSend={onSend} />
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => onSend(`Cheaper options for task ${group.task_id}`)}
+            >
+              Find cheaper options
+            </button>
+          </div>
+        );
         const intro =
           group.action === "compare"
             ? "Here’s how these options compare."
@@ -294,6 +380,14 @@ function AssistantResponse({
           >
             {groups.length > 1 && <h3>{group.query || `Task ${group.task_id}`}</h3>}
             <p className="chat-prose">{intro}</p>
+            {hasResultList && (
+              <div className="chat-results-bar">
+                <p className="chat-results-count">
+                  {optionsCount} {optionsCount === 1 ? "option" : "options"} in this batch
+                </p>
+                {followUps}
+              </div>
+            )}
             {group.action === "compare" && (
               <Comparison
                 products={group.products}
@@ -302,7 +396,7 @@ function AssistantResponse({
                 onDetails={viewDetails}
               />
             )}
-            {group.action !== "compare" && (
+            {group.action !== "compare" && optionsCount > 0 && (
               <ProductOptions
                 maximum={
                   commerce?.preferences.tasks.find((task) => task.id === group.task_id)?.filters
@@ -311,34 +405,12 @@ function AssistantResponse({
                 group={group}
                 sample={sample}
                 disabled={disabled}
-                onDetails={viewDetails}
+                onDetails={showSimilar ? undefined : viewDetails}
+                onSimilar={showSimilar}
                 onSend={onSend}
               />
             )}
-            {actionable && group.products.length > 0 && (
-              <div className="chat-suggestions">
-                {group.action === "compare" && (
-                  <ComparePicker
-                    products={choices}
-                    group={group}
-                    disabled={disabled}
-                    onSend={onSend}
-                  />
-                )}
-                <button
-                  disabled={disabled}
-                  onClick={() => onSend(`More options for task ${group.task_id}`)}
-                >
-                  More options
-                </button>
-                <button
-                  disabled={disabled}
-                  onClick={() => onSend(`Cheaper options for task ${group.task_id}`)}
-                >
-                  Find cheaper options
-                </button>
-              </div>
-            )}
+            {!hasResultList && followUps}
           </section>
         );
       })}
