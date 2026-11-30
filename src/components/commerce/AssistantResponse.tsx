@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useShop } from "./ShopContext";
 import { LayoutGrid } from "lucide-react";
 import { usePortalUser } from "@/features/commerce/portal-context";
 import { latestGroups, type Commerce, type Group, type Product } from "@/features/commerce/model";
@@ -79,6 +80,7 @@ export function AssistantResponse({
   onSend: (message: string) => void;
 }) {
   const portalUser = usePortalUser();
+  const shop = useShop();
   const groups = commerce
     ? latestGroups([{ id: "response", role: "assistant", content, commerce }])
     : [];
@@ -237,6 +239,11 @@ export function AssistantResponse({
                 group={group}
                 sample={sample}
                 disabled={disabled}
+                onAsk={
+                  actionable && shop?.ask
+                    ? (product) => shop.ask!(product, group.task_id)
+                    : undefined
+                }
                 onDetails={showSimilar ? undefined : viewDetails}
                 onSimilar={showSimilar}
                 onSend={onSend}

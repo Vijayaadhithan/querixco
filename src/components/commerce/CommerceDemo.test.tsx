@@ -31,6 +31,13 @@ beforeEach(() => {
     this.open = false;
   });
   sessionStorage.clear();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ products: SAMPLE_PRODUCTS.slice(0, 4) }),
+    }),
+  );
   element = document.createElement("div");
   document.body.append(element);
   root = createRoot(element);
@@ -219,7 +226,7 @@ const restoredChat = (id: string, content = `Message in ${id}`): Conversation =>
     { id: `${id}-2`, role: "assistant", content: "Here are some ideas." },
   ],
 });
-async function renderPortal() {
+async function renderPortal(openHistory = true) {
   await act(async () =>
     root.render(
       <PortalContext.Provider value={{ ...testUser, storefronts: [...testUser.storefronts] }}>
@@ -227,6 +234,7 @@ async function renderPortal() {
       </PortalContext.Provider>,
     ),
   );
+  if (openHistory) await act(async () => button("Show history").click());
 }
 function button(label: string) {
   const match = [...element.querySelectorAll<HTMLButtonElement>("button")].find(
@@ -346,7 +354,7 @@ it("ignores history responses from before a chat transition", async () => {
     .mockResolvedValue({ conversations: [savedChat("fresh")] });
   await renderPortal();
   vi.mocked(client.connectLive).mockResolvedValueOnce(restoredChat("new"));
-  await act(async () => button("New chat").click());
+  await act(async () => button("New shopping session").click());
   await act(async () => stale.resolve({ conversations: [savedChat("stale")] }));
   expect(element.textContent).not.toContain("Chat stale");
   expect(button("Open chat: Chat fresh")).toBeTruthy();
@@ -368,7 +376,7 @@ it("refreshes history after sending, starting a chat and confirmed deletion", as
   await act(async () => starter.click());
   expect(button("Open chat: Cotton shirt").getAttribute("aria-current")).toBe("true");
   vi.mocked(client.connectLive).mockResolvedValue(restoredChat("new"));
-  await act(async () => button("New chat").click());
+  await act(async () => button("New shopping session").click());
   expect(client.newLive).toHaveBeenCalledTimes(1);
   await act(async () => button("Delete chat").click());
   expect(client.deleteLive).not.toHaveBeenCalled();
@@ -415,7 +423,7 @@ it("opens mobile history as a modal drawer and closes it after selecting a chat"
     })),
   );
   vi.mocked(client.listLive).mockResolvedValue({ conversations: [savedChat("other")] });
-  await renderPortal();
+  await renderPortal(false);
   expect(element.querySelector(".chat-history-sidebar")).toBeNull();
   await act(async () => button("Show history").click());
   expect(element.querySelector<HTMLDialogElement>(".chat-history-drawer")?.open).toBe(true);
@@ -469,7 +477,7 @@ it("keeps a conversation from an older page visible and selected after opening i
 
 it("keeps repeated New chat clicks local while the current chat is empty", async () => {
   await renderPortal();
-  for (let i = 0; i < 4; i++) await act(async () => button("New chat").click());
+  for (let i = 0; i < 4; i++) await act(async () => button("New shopping session").click());
   expect(client.newLive).not.toHaveBeenCalled();
   expect(client.startLive).not.toHaveBeenCalled();
   expect(client.connectLive).toHaveBeenCalledTimes(1);
@@ -532,7 +540,7 @@ it("deletes the active saved chat into an unsaved draft without creating a repla
   vi.mocked(client.listLive).mockResolvedValue({ conversations: [] });
   await act(async () => element.querySelector<HTMLButtonElement>("dialog .portal-danger")!.click());
   expect(element.querySelector(".chat-welcome")).not.toBeNull();
-  await act(async () => button("New chat").click());
+  await act(async () => button("New shopping session").click());
   expect(client.startLive).not.toHaveBeenCalled();
   expect(client.newLive).not.toHaveBeenCalled();
   expect(client.deleteLive).not.toHaveBeenCalled();
@@ -952,4 +960,73 @@ it("replaces old cards and inspections when a refined search has no matches", as
   expect(element.querySelector(".shop-results")?.textContent).toContain(
     "No listings match that budget",
   );
+});
+
+it("starts with browsing and collapsed history, then connects store search to the assistant", async () => {
+  await renderPortal(false);
+  expect(element.querySelector(".chat-history-sidebar")).toBeNull();
+  expect(element.querySelector(".shop-workspace")?.getAttribute("data-view")).toBe("results");
+  expect(element.querySelectorAll(".store-browse .commerce-product")).toHaveLength(4);
+  expect(client.startLive).not.toHaveBeenCalled();
+  expect(client.sendLive).not.toHaveBeenCalled();
+  vi.mocked(client.sendLive).mockResolvedValue(shoeReply(2, "49.99"));
+  const input = element.querySelector<HTMLInputElement>('[aria-label="Search the store"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      input,
+      "Cotton shirts under $40",
+    );
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () =>
+    element
+      .querySelector(".store-search")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+  );
+  expect(client.sendLive).toHaveBeenCalledWith(
+    "Cotton shirts under $40",
+    expect.any(String),
+    expect.any(Function),
+    expect.any(AbortSignal),
+    "clothing",
+    "test-session",
+  );
+  expect(element.querySelector(".shop-workspace")?.getAttribute("data-view")).toBe("chat");
+  await act(async () => button("Close shopping assistant").click());
+  expect(element.querySelector(".shop-workspace")?.getAttribute("data-view")).toBe("results");
+  expect(element.querySelectorAll(".shop-results .commerce-product").length).toBeGreaterThan(0);
+});
+it("attaches a product question to its stable ID while showing a human-readable message", async () => {
+  const first = shoeReply(2, "49.99");
+  vi.mocked(client.sendLive)
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce(shoeReply(4, "49.99"));
+  await act(async () => root.render(<CommerceDemo storefront="footwear" />));
+  await submitText("Running shoes");
+  const product = first.commerce.products[0];
+  await act(async () =>
+    element.querySelector<HTMLButtonElement>(".store-product-question")!.click(),
+  );
+  expect(element.querySelector(".store-question-context")?.textContent).toContain(product.title);
+  await submitText("What material is it?");
+  expect(vi.mocked(client.sendLive).mock.calls[1][0]).toBe(
+    `What material is it? (referring to ${product.product_id} in task ${first.commerce.preferences.active_task_id})`,
+  );
+  expect([...element.querySelectorAll(".chat-user-bubble")].at(-1)?.textContent).toBe(
+    `About ${product.title}: What material is it?`,
+  );
+  expect(element.querySelector(".store-question-context")).toBeNull();
+});
+it("keeps shortlist choices after a results update and allows removal", async () => {
+  vi.mocked(client.sendLive)
+    .mockResolvedValueOnce(shoeReply(2, "49.99"))
+    .mockResolvedValueOnce(shoeReply(4, "39.99"));
+  await act(async () => root.render(<CommerceDemo storefront="footwear" />));
+  await submitText("Running shoes");
+  await act(async () => element.querySelector<HTMLButtonElement>(".store-save")!.click());
+  await submitText("Cheaper options");
+  await act(async () => button("Open shortlist, 1 items").click());
+  expect(element.querySelector("dialog .commerce-product")).not.toBeNull();
+  await act(async () => element.querySelector<HTMLButtonElement>("dialog .store-save")!.click());
+  expect(element.querySelector("dialog")?.textContent).toContain("Keep your favorites close");
 });

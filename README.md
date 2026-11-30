@@ -139,8 +139,8 @@ requires login and no longer offers anonymous live access. The historical
 Public pages use the scoped `qx-*` styles in `src/components/marketing/marketing.css`.
 The shared brand component uses the original commerce/login artwork on public, developer and
 analytics pages, with light and dark treatments that preserve the logo's geometry. Marketing pages
-use the supplied navy/blue palette. Analytics and interactive commerce share the navy/blue palette, including sign-in, dashboard,
-query history, category selection, chat, account and admin surfaces. Workspace colour utilities
+use the supplied navy/blue palette. Analytics and commerce account/admin surfaces use the navy/blue palette. Storefront shopping uses
+a light navy/blue treatment. Workspace colour utilities
 resolve CSS variables so table, chart, form and status colours follow their scoped theme.
 Developer documentation shares that palette across the overview and every guide, including
 code examples, tables, sidebar navigation, status badges and mobile controls.
@@ -162,8 +162,32 @@ original artwork and blue signal dots. It fades into the page after 2.4 seconds,
 and reduced motion, skips private workflows, and fails open if hydration is unavailable. Scroll reveals leave server-rendered content visible until JavaScript enables them. A short catalog/access FAQ supports public enquiries. Evaluation and request steps are consolidated on the demo-request page. Product navigation links directly to search and commerce; mobile navigation and the product dropdown support Escape with focus restoration.
 `public/og-discovery.svg` is the editable source for the existing social preview PNG.
 
-The shopping workspace keeps chat and results side by side on desktop and exposes separate
-Chat and Results views on smaller screens. Product cards show listing evidence alongside
+The shopping workspace puts products first, with an optional assistant beside them on desktop
+and in a bottom sheet on smaller screens. Product cards show listing evidence alongside
 attributes; partial-match notices remain visible above results. Saved searches can be opened,
 archived and restored by their stable task IDs. Filter controls can add a missing preference
 and comparison selections reset when the displayed product batch changes.
+
+### Storefront shopping experience
+
+The private demo opens as a storefront with department navigation and collection imagery.
+Department pages browse twelve real catalog matches before a conversation is created.
+The authenticated `GET /api/commerce/browse?storefront=…&collection=0` proxy uses the existing
+`POST /products/search` API with a fixed collection query, family and storefront filter,
+with reranking disabled. It forwards the shopper session, retains category-grant checks,
+bounds the response and returns only product display fields. No new backend endpoint is required.
+
+Store search opens the assistant beside the product grid; on small screens it opens a bottom
+sheet. Conversation-derived filters sit above products and use the same task-scoped commands
+as typed refinements. “Ask about this” attaches the selected product ID and task to the question,
+while the visible transcript uses its title. Comparison and details for initial browse products
+use their returned catalog fields, without generating a chat. Finding similar browse products
+starts a new natural-language search from the product title; it does not imply that those
+browse products have already been added to conversation history.
+
+The shortlist lasts for the current department page visit, including result updates. It is
+not a cart or a saved account wishlist; leaving or refreshing the page clears it. History is
+collapsed by default under Recent shopping. Existing login, permissions, recoverable requests,
+and saved conversations remain in place. Shopping pages use a light navy/blue palette;
+account, admin and analytics pages retain their existing themes. Prices remain historical,
+and neither current stock nor checkout is offered.

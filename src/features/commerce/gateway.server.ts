@@ -4,6 +4,8 @@ export type CommerceEnv = {
   COMMERCE_API_TOKEN?: string;
   COMMERCE_SESSION_SECRET?: string;
 };
+import { COLLECTIONS } from "./collections";
+import type { Product } from "./model";
 import { isStorefront, type StorefrontID } from "./storefronts";
 import {
   handlePortalRequest,
@@ -234,6 +236,37 @@ export async function handleCommerceRequest(request: Request, env: CommerceEnv):
         },
         409,
       );
+    if (path === "/api/commerce/browse" && request.method === "GET") {
+      const index = url.searchParams.get("collection") ?? "0";
+      if (!/^[0-3]$/.test(index) || url.searchParams.getAll("collection").length > 1)
+        return json({ error: "Unknown collection" }, 400);
+      const collection = COLLECTIONS[storefront].items[Number(index)];
+      const response = await upstream(env, "/products/search", {
+        method: "POST",
+        body: JSON.stringify({
+          query: collection.query,
+          product_goal: collection.query,
+          filters: { storefront_id: storefront, family: collection.family },
+          limit: 12,
+          rerank: false,
+        }),
+      });
+      if (!response.ok) return await safeResponse(response);
+      const data = (await response.json()) as { results: Product[] };
+      if (!Array.isArray(data.results))
+        return json({ error: "The collection is unavailable." }, 502);
+      return json({
+        products: data.results.slice(0, 12).map((product, i) => ({
+          product_id: product.product_id,
+          title: product.title,
+          brand: product.brand,
+          price: product.price,
+          attributes: product.attributes,
+          image_urls: product.image_urls,
+          display_position: i + 1,
+        })),
+      });
+    }
     if (path === "/api/commerce/catalog" && request.method === "GET") {
       return await safeResponse(await upstream(env, "/catalog/summary"));
     }

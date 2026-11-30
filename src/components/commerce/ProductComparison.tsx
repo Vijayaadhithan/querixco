@@ -130,6 +130,7 @@ export function ProductOptions({
   sample,
   disabled,
   onDetails,
+  onAsk,
   onSimilar,
   onSend,
 }: {
@@ -138,6 +139,7 @@ export function ProductOptions({
   sample: boolean;
   disabled: boolean;
   onDetails?: (p: Product) => void;
+  onAsk?: (p: Product) => void;
   onSimilar?: (p: Product) => void;
   onSend: (message: string) => void;
 }) {
@@ -206,6 +208,7 @@ export function ProductOptions({
                     }
                   : undefined
               }
+              onAsk={onAsk ? () => onAsk(product) : undefined}
               onDetails={onDetails ? () => onDetails(product) : undefined}
               onSimilar={onSimilar ? () => onSimilar(product) : undefined}
             />

@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { Check, ImageOff } from "lucide-react";
+import { useShop } from "./ShopContext";
+import { Heart, Check, ImageOff, MessageSquare } from "lucide-react";
 import { attributeText, productPrice, type Product } from "@/features/commerce/model";
 export function ProductCard({
   product,
   sample = false,
   details = false,
   onDetails,
+  onAsk,
   onSimilar,
   sharedReasons = [],
   showFacts = false,
@@ -16,12 +18,15 @@ export function ProductCard({
   sample?: boolean;
   details?: boolean;
   onDetails?: () => void;
+  onAsk?: () => void;
   onSimilar?: () => void;
   sharedReasons?: string[];
   showFacts?: boolean;
   comparison?: { selected: boolean; disabled: boolean; toggle: () => void };
   disabled?: boolean;
 }) {
+  const shop = useShop();
+  const saved = shop?.saved.some((p) => p.product_id === product.product_id);
   const [failed, setFailed] = useState(false);
   const candidate = product.image_urls?.[0];
   const image =
@@ -54,6 +59,16 @@ export function ProductCard({
             <ImageOff size={24} />
             <span>Image unavailable</span>
           </div>
+        )}
+        {shop && (
+          <button
+            className="store-save"
+            aria-label={`${saved ? "Remove" : "Save"} ${product.title}${saved ? " from shortlist" : " to shortlist"}`}
+            aria-pressed={saved}
+            onClick={() => shop.toggleSaved(product)}
+          >
+            <Heart size={18} fill={saved ? "currentColor" : "none"} />
+          </button>
         )}
         <span className="commerce-product-number">Option {product.display_position ?? 1}</span>
         {sample && <span className="commerce-image-label">Sample product</span>}
@@ -113,6 +128,11 @@ export function ProductCard({
             />
             Compare
           </label>
+        )}
+        {onAsk && (
+          <button className="store-product-question" disabled={disabled} onClick={onAsk}>
+            <MessageSquare size={14} /> Ask about this
+          </button>
         )}
         {(onDetails || onSimilar) && (
           <button

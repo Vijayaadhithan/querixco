@@ -22,6 +22,9 @@ import {
 } from "@/features/commerce/portal-client";
 import "./commerce.css";
 import "./portal.css";
+import "./storefront.css";
+import { StoreHeader } from "./Storefront";
+import { COLLECTIONS } from "@/features/commerce/collections";
 
 function Feedback({ error }: { error: string }) {
   return error ? (
@@ -372,30 +375,35 @@ function CategoryEntry({ id }: { id: StorefrontID }) {
     }
   }
   return (
-    <article className="portal-category">
+    <article className={`portal-category store-department store-department-${id}`}>
+      <a href={`/${id}`} className="store-department-image" aria-label={`Browse ${category.label}`}>
+        {COLLECTIONS[id].image ? (
+          <img src={COLLECTIONS[id].image} alt="" />
+        ) : (
+          <Icon size={90} strokeWidth={1} aria-hidden="true" />
+        )}
+      </a>
       <div className="portal-category-top">
         <span className="portal-icon">
           <Icon size={24} />
         </span>
       </div>
       <h2>{category.label}</h2>
-      <p>Try “{category.prompts[0]}”</p>
+      <p>{COLLECTIONS[id].description}</p>
       <div className="portal-category-actions">
         {ready ? (
           <>
             {resume && (
               <button disabled={busy} onClick={() => void enter(false)}>
-                Continue chat <ArrowRight size={16} />
+                Continue shopping
               </button>
             )}
             <button disabled={busy} onClick={() => void enter(true)}>
-              Start new chat <ArrowRight size={16} />
+              Browse collection
             </button>
           </>
         ) : (
-          <a href={`/${id}`}>
-            Open {category.label} <ArrowRight size={16} />
-          </a>
+          <a href={`/${id}`}>Browse {category.label}</a>
         )}
       </div>
       {error && <p role="alert">{error}</p>}
@@ -405,32 +413,54 @@ function CategoryEntry({ id }: { id: StorefrontID }) {
 export function Workspace() {
   const user = usePortalUser()!;
   return (
-    <PortalFrame>
-      <PortalAccountBar user={user} />
-      <section className="portal-heading">
-        <h1>Your shopping workspace</h1>
-        <p>Choose a category to start or continue a conversation.</p>
-      </section>
-      {user.storefronts.length ? (
-        <div className="portal-category-grid">
-          {(Object.keys(STOREFRONTS) as StorefrontID[])
-            .filter((id) => user.storefronts.includes(id))
-            .map((id) => (
-              <CategoryEntry key={id} id={id} />
-            ))}
-        </div>
-      ) : (
-        <div className="portal-card portal-empty">
-          <LockKeyhole size={28} />
-          <h2>No categories assigned yet</h2>
-          <p>Contact your administrator to enable access. Your account is ready.</p>
-        </div>
-      )}
-      <p className="portal-footnote">
-        Your conversations are saved to your account. Category access is managed by your
-        administrator.
-      </p>
-    </PortalFrame>
+    <div className="commerce-app store-page store-home">
+      <StoreHeader allowed={user.storefronts} account={<PortalAccountBar user={user} />} />
+      <main className="store-home-main">
+        <section className="store-home-hero">
+          <div>
+            <span className="store-eyebrow">WELCOME TO THE QUERIX SHOP</span>
+            <h1>
+              Good finds.
+              <br />
+              Made personal.
+            </h1>
+            <p>
+              Explore the collections. Discover what you love. And when you need a little guidance,
+              your shopping assistant is right there.
+            </p>
+            <a href="#departments">Explore the collections</a>
+          </div>
+          <div className="store-home-collage">
+            <img src="/commerce/photos/blue-shirt.webp" alt="" />
+            <img src="/commerce/photos/daily-cream.webp" alt="" />
+            <span>A little more you.</span>
+          </div>
+        </section>
+        <section className="portal-heading" id="departments">
+          <h2>Find your next favorite</h2>
+          <p>Your collections. A more personal way to shop.</p>
+        </section>
+        {user.storefronts.length ? (
+          <div className="portal-category-grid">
+            {(Object.keys(STOREFRONTS) as StorefrontID[])
+              .filter((id) => user.storefronts.includes(id))
+              .map((id) => (
+                <CategoryEntry key={id} id={id} />
+              ))}
+          </div>
+        ) : (
+          <div className="portal-card portal-empty">
+            <LockKeyhole size={28} />
+            <h2>No categories assigned yet</h2>
+            <p>Contact your administrator to enable access. Your account is ready.</p>
+          </div>
+        )}
+        <p className="portal-footnote">
+          Your shopping conversations are saved to your account. This demo uses historical catalog
+          prices; stock and checkout are not available.
+        </p>
+      </main>
+    </div>
   );
 }
 export function AccountPage() {
