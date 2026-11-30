@@ -1,0 +1,262 @@
+import { useState } from "react";
+import { LayoutGrid } from "lucide-react";
+import { usePortalUser } from "@/features/commerce/portal-context";
+import { latestGroups, type Commerce, type Group, type Product } from "@/features/commerce/model";
+import { STOREFRONTS, isStorefront } from "@/features/commerce/storefronts";
+import { Comparison, ComparePicker, ProductOptions } from "./ProductComparison";
+
+function MoreResults({
+  group,
+  disabled,
+  sample,
+  onSend,
+}: {
+  group: Group;
+  disabled: boolean;
+  sample: boolean;
+  onSend: (message: string) => void;
+}) {
+  const suggested = group.search?.page_size;
+  const [count, setCount] = useState(
+    suggested && Number.isInteger(suggested) && suggested >= 1 && suggested <= 20 ? suggested : 5,
+  );
+  if (sample)
+    return (
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => onSend(`More options for task ${group.task_id}`)}
+      >
+        More options
+      </button>
+    );
+  return (
+    <div className="chat-more-results">
+      <label className="chat-result-quantity">
+        Next batch
+        <select
+          value={count}
+          disabled={disabled}
+          onChange={(event) => setCount(Number(event.target.value))}
+        >
+          {Array.from({ length: 20 }, (_, index) => index + 1).map((size) => (
+            <option key={size} value={size}>
+              {size}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => onSend(`Show me ${count} more options for task ${group.task_id}`)}
+      >
+        Show {count} more
+      </button>
+    </div>
+  );
+}
+
+export function AssistantResponse({
+  commerce,
+  content,
+  sample,
+  actionable,
+  previousGroups = [],
+  placement = "inline",
+  onOpenResults,
+  disabled,
+  onSend,
+}: {
+  commerce?: Commerce | null;
+  content: string;
+  sample: boolean;
+  actionable: boolean;
+  previousGroups?: Group[];
+  placement?: "inline" | "chat" | "results";
+  onOpenResults?: () => void;
+  disabled: boolean;
+  onSend: (message: string) => void;
+}) {
+  const portalUser = usePortalUser();
+  const groups = commerce
+    ? latestGroups([{ id: "response", role: "assistant", content, commerce }])
+    : [];
+  if (commerce?.handoff?.targets.length)
+    return (
+      <div className="chat-response-content">
+        <p className="chat-prose">{content}</p>
+        <div className="chat-handoffs">
+          {commerce.handoff.targets
+            .filter(
+              (target) =>
+                isStorefront(target.storefront_id) &&
+                (!portalUser || portalUser.storefronts.includes(target.storefront_id)),
+            )
+            .map((target, index) => (
+              <a
+                key={`${target.storefront_id}-${index}`}
+                href={`/${target.storefront_id}`}
+                onClick={(event) => {
+                  if (disabled) {
+                    event.preventDefault();
+                    return;
+                  }
+                  try {
+                    sessionStorage.setItem(
+                      `querix-transfer-${target.storefront_id}`,
+                      JSON.stringify({ message: target.message, expires: Date.now() + 600_000 }),
+                    );
+                  } catch {
+                    event.preventDefault();
+                    window.alert(
+                      "Browser storage is unavailable. Open the section above and paste your request.",
+                    );
+                  }
+                }}
+              >
+                <strong>Continue in {STOREFRONTS[target.storefront_id].label}</strong>
+                <span>{target.message}</span>
+              </a>
+            ))}
+        </div>
+      </div>
+    );
+  if (!groups.some((group) => group.products.length))
+    return <p className="chat-prose">{content}</p>;
+  if (placement === "chat") {
+    const count = groups.reduce((total, group) => total + group.products.length, 0);
+    const text = (commerce?.groups?.length ? content : groups[0]?.reply || content).trim();
+    const summary = text.split(/(?:^|\n)\s*1\./)[0].trim();
+    const fallback =
+      commerce?.action === "details"
+        ? `Listing details for ${groups[0]?.products[0]?.title ?? "this option"}.`
+        : commerce?.action === "answer"
+          ? "See the listing evidence for these options."
+          : "";
+    return (
+      <div className="chat-response-content">
+        {(summary || fallback) && <p className="chat-prose">{summary || fallback}</p>}
+        {onOpenResults && (
+          <button type="button" className="shop-result-link" onClick={onOpenResults}>
+            <LayoutGrid size={15} aria-hidden="true" />
+            {commerce?.action === "compare"
+              ? "View comparison"
+              : commerce?.action === "details"
+                ? "View listing"
+                : commerce?.action === "answer"
+                  ? "View listing evidence"
+                  : `View ${count} ${count === 1 ? "result" : "results"}`}
+          </button>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="chat-response-content">
+      {groups.map((group) => {
+        const earlier = previousGroups.find(
+          (g) =>
+            g.task_id === group.task_id &&
+            group.products.every((p) =>
+              g.products.some((candidate) => candidate.product_id === p.product_id),
+            ),
+        );
+        const choices = group.action === "compare" && earlier ? earlier.products : group.products;
+        const viewDetails = actionable
+          ? (product: Product) =>
+              onSend(
+                `Details about ${product.product_id.startsWith("sample:") ? (product.display_position ?? 1) : product.product_id} in task ${group.task_id}`,
+              )
+          : undefined;
+        const showSimilar =
+          actionable && !sample && group.action === "details"
+            ? (product: Product) =>
+                onSend(`More like ${product.product_id} in task ${group.task_id}`)
+            : undefined;
+        const optionsCount = group.products.length;
+        const hasResultList = optionsCount > 0 && group.action === "recommend";
+        const followUps = actionable && optionsCount > 0 && (
+          <div className="chat-suggestions">
+            {group.action === "compare" && (
+              <ComparePicker products={choices} group={group} disabled={disabled} onSend={onSend} />
+            )}
+            <MoreResults group={group} sample={sample} disabled={disabled} onSend={onSend} />
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => onSend(`Cheaper options for task ${group.task_id}`)}
+            >
+              Find cheaper options
+            </button>
+          </div>
+        );
+        const intro =
+          group.action === "compare"
+            ? "Here’s how these options compare."
+            : group.action === "details"
+              ? "Here are the details from the listing."
+              : (group.reply || content).split(/\n\s*1\./)[0];
+        return (
+          <section
+            className="chat-product-response"
+            key={group.task_id}
+            aria-label={group.query || "Product suggestions"}
+          >
+            {groups.length > 1 && <h3>{group.query || `Task ${group.task_id}`}</h3>}
+            {placement === "inline" && <p className="chat-prose">{intro}</p>}
+            {placement === "results" &&
+              /partial match|not every listing|not all|unverified|saved results/i.test(intro) && (
+                <p className="shop-match-notice" role="note">
+                  {intro}
+                </p>
+              )}
+            {hasResultList && (
+              <div className="chat-results-bar">
+                <p className="chat-results-count">
+                  {optionsCount} {optionsCount === 1 ? "option" : "options"} in this batch
+                </p>
+                {followUps}
+              </div>
+            )}
+            {group.action === "compare" && (
+              <Comparison
+                products={group.products}
+                sample={sample}
+                disabled={disabled}
+                onDetails={viewDetails}
+              />
+            )}
+            {group.action !== "compare" && optionsCount > 0 && (
+              <ProductOptions
+                key={`${group.task_id}:${group.action}:${group.products.map((p) => p.product_id).join(",")}`}
+                maximum={
+                  commerce?.preferences.tasks.find((task) => task.id === group.task_id)?.filters
+                    .max_price
+                }
+                group={group}
+                sample={sample}
+                disabled={disabled}
+                onDetails={showSimilar ? undefined : viewDetails}
+                onSimilar={showSimilar}
+                onSend={onSend}
+              />
+            )}
+            {!hasResultList && followUps}
+          </section>
+        );
+      })}
+      {content && (
+        <details className="chat-full-response">
+          <summary>Read full listing explanation</summary>
+          <p className="chat-prose">{content}</p>
+        </details>
+      )}
+      <p className="chat-evidence-note">
+        {sample
+          ? "Fictional sample products and prices."
+          : "Historical USD prices · Listing claims, not verified suitability or current stock."}
+      </p>
+    </div>
+  );
+}

@@ -116,6 +116,27 @@ export function ShoppingFilters({
                 : (f === "minimum price" ? "Min $" : f + " ") + valueOf(task, f)}
             </button>
           ))}
+        <select
+          aria-label="Add a shopping filter"
+          value=""
+          disabled={disabled}
+          onChange={(event) => {
+            const field = event.target.value as Field;
+            if (field) {
+              setEditing(field);
+              setValue("");
+            }
+          }}
+        >
+          <option value="">+ Add filter</option>
+          {fields
+            .filter((field) => !valueOf(task, field))
+            .map((field) => (
+              <option key={field} value={field}>
+                {field}
+              </option>
+            ))}
+        </select>
         {undo && prior && (
           <button
             type="button"
@@ -139,6 +160,7 @@ export function ShoppingFilters({
             <input
               autoFocus
               maxLength={120}
+              inputMode={editing.endsWith("price") ? "decimal" : "text"}
               value={value}
               disabled={disabled}
               onChange={(e) => setValue(e.target.value)}
@@ -149,7 +171,7 @@ export function ShoppingFilters({
           </button>
           <button
             type="button"
-            disabled={disabled}
+            disabled={disabled || !valueOf(task, editing)}
             onClick={() => apply(command(task, editing, ""))}
           >
             Remove

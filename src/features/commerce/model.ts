@@ -19,7 +19,11 @@ export type Task = {
     attributes?: Record<string, string | boolean>;
   };
 };
-type Preferences = { active_task_id?: number | null; tasks: Task[] };
+type Preferences = {
+  active_task_id?: number | null;
+  tasks: Task[];
+  archived_tasks?: { id: number; query: string }[];
+};
 type SearchPage = { page_size?: number };
 export type Group = {
   task_id: number;
@@ -93,7 +97,7 @@ export const STARTERS = [
   },
 ];
 export function productPrice(product: Product) {
-  if (product.price.amount === null) return "Price not specified";
+  if (!product.price.amount?.trim()) return "Price not specified";
   const amount = Number(product.price.amount);
   if (!Number.isFinite(amount)) return "Price not specified";
   try {

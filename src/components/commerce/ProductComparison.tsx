@@ -221,6 +221,14 @@ export function ProductOptions({
             ))}
           </div>
           <button
+            type="button"
+            className="product-clear-comparison"
+            onClick={() => setChosen([])}
+            disabled={disabled}
+          >
+            Clear selection
+          </button>
+          <button
             disabled={chosen.length !== 2 || disabled}
             onClick={() => onSend(compareCommand(products, group, chosen))}
           >

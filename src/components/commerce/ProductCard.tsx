@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowUpRight, Check, ImageOff } from "lucide-react";
+import { Check, ImageOff } from "lucide-react";
 import { attributeText, productPrice, type Product } from "@/features/commerce/model";
 export function ProductCard({
   product,
@@ -37,7 +37,7 @@ export function ProductCard({
     (reason) => details || !sharedReasons.includes(reason),
   );
   return (
-    <article className="commerce-product">
+    <article className={`commerce-product${comparison?.selected ? " is-selected" : ""}`}>
       <div className={`commerce-product-image${image?.endsWith(".webp") ? " has-photo" : ""}`}>
         {image && !failed ? (
           <img
@@ -55,9 +55,7 @@ export function ProductCard({
             <span>Image unavailable</span>
           </div>
         )}
-        <span className="commerce-product-number">
-          {String(product.display_position ?? 1).padStart(2, "0")}
-        </span>
+        <span className="commerce-product-number">Option {product.display_position ?? 1}</span>
         {sample && <span className="commerce-image-label">Sample product</span>}
       </div>
       <div className="commerce-product-body">
@@ -78,9 +76,12 @@ export function ProductCard({
           </dl>
         )}
         <div className="commerce-reasons">
-          {reasons.slice(0, details ? undefined : 2 - facts.length).map((reason) => (
+          {showFacts && reasons.length > 0 && (
+            <strong className="product-match-label">Why it matches</strong>
+          )}
+          {reasons.slice(0, details ? undefined : 2).map((reason) => (
             <p key={reason}>
-              <Check size={13} />
+              <Check size={13} aria-hidden="true" />
               <span>{reason}</span>
             </p>
           ))}
@@ -123,7 +124,6 @@ export function ProductCard({
             }
           >
             {onSimilar ? "Find similar" : sample ? "View details" : "View listing details"}{" "}
-            <ArrowUpRight size={15} />
           </button>
         )}
       </div>

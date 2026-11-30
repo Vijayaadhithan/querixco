@@ -232,32 +232,41 @@
 }
 .chat-product-grid .commerce-product {
   border: 1px solid var(--c-line);
-  border-radius: 14px;
+  border-radius: 16px;
   overflow: hidden;
   background: var(--c-surface);
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+.chat-product-grid .commerce-product.is-selected {
+  border-color: var(--c-link);
+  box-shadow: 0 0 0 1px var(--c-link);
 }
 .chat-product-grid .commerce-product-image {
-  height: 155px;
+  height: 190px;
   aspect-ratio: auto;
-  background: var(--c-tint);
+  background: #f2f5fa;
+  color: #52617a;
 }
 .chat-product-grid .commerce-product-image img {
   height: 100%;
   width: 100%;
   object-fit: contain;
-  padding: 14px;
+  padding: 18px;
 }
 .chat-product-grid .commerce-product-body {
-  padding: 14px;
+  padding: 18px;
+  flex: 1;
 }
 .chat-product-grid .commerce-brand {
-  font-size: 10px;
-  letter-spacing: 0.06em;
+  font-size: 12px;
+  letter-spacing: 0.04em;
   margin-bottom: 6px;
 }
 .chat-product-grid .commerce-product h3 {
-  font-size: 12px;
-  line-height: 1.55;
+  font-size: 15px;
+  line-height: 1.5;
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
@@ -265,18 +274,25 @@
   font-weight: 550;
 }
 .chat-product-grid .commerce-price {
-  font-size: 19px;
-  margin-top: 12px;
+  font-size: 22px;
+  margin-top: 14px;
 }
 .chat-product-grid .commerce-price span {
-  font-size: 10px;
+  font-size: 12px;
 }
 .chat-product-grid .commerce-reasons {
   margin-top: 12px;
 }
+.product-match-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--c-ink);
+  margin-bottom: 6px;
+}
 .chat-product-grid .commerce-reasons p {
-  font-size: 11px;
-  line-height: 1.65;
+  font-size: 13px;
+  line-height: 1.55;
 }
 .chat-product-grid .commerce-reasons p > span {
   display: -webkit-box;
@@ -284,15 +300,20 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.chat-product-grid .commerce-reasons p + p {
-  display: none;
-}
 .chat-product-grid .commerce-card-action {
-  font-size: 11px;
-  margin-top: 14px;
+  font-size: 14px;
+  min-height: 42px;
+  margin-top: auto;
+  padding-top: 12px;
 }
 .chat-product-grid .commerce-product-number {
-  font-size: 10px;
+  font-size: 12px;
+  width: auto;
+  height: auto;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: #fff;
+  color: #243b61;
 }
 .chat-product-grid.is-detail {
   grid-template-columns: minmax(0, 1fr);
@@ -491,7 +512,7 @@
   max-height: calc(100dvh - 240px);
   overflow-y: auto;
 }
-.chat-context > div {
+.chat-context > div:first-child {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -1303,11 +1324,12 @@
 .commerce-comparison th small {
   display: block;
   color: var(--c-muted);
-  font-size: 11px;
+  font-size: 12px;
   text-transform: capitalize;
 }
 .product-facts dd {
-  font-size: 13px;
+  margin: 0;
+  font-size: 14px;
   overflow-wrap: anywhere;
 }
 .product-compare-choice {
@@ -1335,11 +1357,14 @@
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  padding: 12px;
+  flex-wrap: wrap;
+  padding: 14px;
   border: 1px solid var(--c-line);
   border-radius: 12px;
+  box-shadow: 0 -8px 24px #0002;
 }
 .product-compare-tray div {
+  flex: 1 1 140px;
   min-width: 0;
 }
 .product-compare-tray strong,
@@ -1389,4 +1414,66 @@
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
+}
+
+.product-compare-tray .product-clear-comparison {
+  color: var(--c-ink);
+  background: transparent;
+  border: 1px solid var(--c-line);
+}
+.shopping-filter-row > strong {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+}
+.shopping-filters :is(button, select) {
+  min-height: 40px;
+}
+.shopping-filter-edit input {
+  min-height: 40px;
+}
+.saved-searches {
+  display: block;
+}
+.saved-search-heading {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.saved-search-heading > span {
+  color: var(--c-link);
+  font-size: 12px;
+}
+.saved-search-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block: 10px;
+}
+.saved-search-facts span {
+  padding: 4px 8px;
+  background: var(--c-tint);
+  border-radius: 6px;
+  font-size: 13px;
+}
+.saved-search-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.saved-search-archive {
+  border-top: 1px solid var(--c-line);
+  margin-top: 16px;
+  padding-top: 14px;
+}
+.saved-search-archive summary {
+  cursor: pointer;
+  font-size: 14px;
+}
+.saved-search-archive button {
+  width: 100%;
+  margin-top: 8px;
+  min-height: 42px;
 }

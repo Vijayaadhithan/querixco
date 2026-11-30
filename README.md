@@ -161,3 +161,9 @@ information are at `/privacy` and `/legal`. The opening icon animation plays onc
 original artwork and blue signal dots. It fades into the page after 2.4 seconds, supports Escape
 and reduced motion, skips private workflows, and fails open if hydration is unavailable. Scroll reveals leave server-rendered content visible until JavaScript enables them. A short catalog/access FAQ supports public enquiries. Evaluation and request steps are consolidated on the demo-request page. Product navigation links directly to search and commerce; mobile navigation and the product dropdown support Escape with focus restoration.
 `public/og-discovery.svg` is the editable source for the existing social preview PNG.
+
+The shopping workspace keeps chat and results side by side on desktop and exposes separate
+Chat and Results views on smaller screens. Product cards show listing evidence alongside
+attributes; partial-match notices remain visible above results. Saved searches can be opened,
+archived and restored by their stable task IDs. Filter controls can add a missing preference
+and comparison selections reset when the displayed product batch changes.

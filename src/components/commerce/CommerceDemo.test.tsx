@@ -845,3 +845,111 @@ it("keeps the visible card identity when a shopper refers to a position during a
   await act(async () => finish(shoeReply(4, "24.99")));
   expect(vi.mocked(client.sendLive).mock.calls[1][0]).toContain("amazon:B000000002 in task 1");
 });
+
+it("clears comparison choices when a new batch replaces the displayed products", async () => {
+  const preferences = { active_task_id: 1, tasks: [{ id: 1, query: "moisturizer", filters: {} }] };
+  const reply = (offset: number) => ({
+    message_id: offset + 2,
+    reply: "Here are your options.",
+    commerce: {
+      action: "recommend",
+      products: SAMPLE_PRODUCTS.slice(offset, offset + 3),
+      preferences,
+    },
+  });
+  vi.mocked(client.sendLive).mockResolvedValueOnce(reply(0)).mockResolvedValueOnce(reply(3));
+  await act(async () => root.render(<CommerceDemo storefront="beauty" />));
+  await submitText("Moisturizer");
+  await act(async () =>
+    element.querySelector<HTMLInputElement>(".shop-results .product-compare-choice input")!.click(),
+  );
+  expect(element.querySelector(".product-compare-tray")?.textContent).toContain("1 of 2 selected");
+  await submitText("Show me more");
+  expect(element.querySelector(".product-compare-tray")).toBeNull();
+  expect(element.querySelectorAll(".shop-results input:checked")).toHaveLength(0);
+});
+
+it("opens and archives saved searches using their stable task IDs", async () => {
+  const preferences = {
+    active_task_id: 7,
+    tasks: [{ id: 7, query: "shirt", filters: { max_price: "39.99" } }],
+    archived_tasks: [{ id: 2, query: "jacket" }],
+  };
+  vi.mocked(client.connectLive).mockResolvedValue({
+    sessionId: "test-session",
+    messages: [],
+    preferences,
+  });
+  vi.mocked(client.sendLive).mockResolvedValue({
+    message_id: 2,
+    reply: "Archived.",
+    commerce: { action: "preferences", products: [], preferences },
+  });
+  await act(async () => root.render(<CommerceDemo storefront="clothing" />));
+  await act(async () => button("Conversation preferences").click());
+  expect(element.querySelector(".saved-search-archive")?.textContent).toContain("jacket");
+  await act(async () => button("Archive search for shirt").click());
+  expect(vi.mocked(client.sendLive).mock.calls[0][0]).toBe("Archive task 7");
+  await act(async () => button("Conversation preferences").click());
+  await act(async () =>
+    element.querySelector<HTMLButtonElement>(".saved-search-archive button")!.click(),
+  );
+  expect(vi.mocked(client.sendLive).mock.calls[1][0]).toBe("Back to task 2");
+});
+
+it("adds a missing budget from the filter controls without losing task identity", async () => {
+  const preferences = { active_task_id: 7, tasks: [{ id: 7, query: "shirt", filters: {} }] };
+  vi.mocked(client.connectLive).mockResolvedValue({
+    sessionId: "test-session",
+    messages: [],
+    preferences,
+  });
+  vi.mocked(client.sendLive).mockResolvedValue({
+    message_id: 2,
+    reply: "Updated.",
+    commerce: { action: "preferences", products: [], preferences },
+  });
+  await act(async () => root.render(<CommerceDemo storefront="clothing" />));
+  const select = element.querySelector<HTMLSelectElement>('[aria-label="Add a shopping filter"]')!;
+  await act(async () => {
+    select.value = "maximum price";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const input = element.querySelector<HTMLInputElement>(".shopping-filter-edit input")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "35");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () =>
+    element
+      .querySelector(".shopping-filter-edit")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+  );
+  expect(vi.mocked(client.sendLive).mock.calls[0][0]).toBe("For task 7, set maximum price to $35");
+});
+
+it("replaces old cards and inspections when a refined search has no matches", async () => {
+  const first = shoeReply(2, "49.99");
+  vi.mocked(client.sendLive)
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce({
+      ...first,
+      message_id: 4,
+      commerce: { ...first.commerce, action: "details" },
+    })
+    .mockResolvedValueOnce({
+      message_id: 6,
+      reply: "No listings match that budget. Try a higher maximum.",
+      commerce: { ...first.commerce, products: [] },
+    });
+  await act(async () => root.render(<CommerceDemo storefront="footwear" />));
+  await submitText("Running shoes");
+  await submitText("Details about the first");
+  expect(element.querySelector(".shop-inspection")).not.toBeNull();
+  await submitText("Under $1 instead");
+  expect(element.querySelectorAll(".shop-results .commerce-product")).toHaveLength(0);
+  expect(element.querySelector(".shop-inspection")).toBeNull();
+  expect(element.querySelector(".shop-results")?.textContent).toContain(
+    "No listings match that budget",
+  );
+});
