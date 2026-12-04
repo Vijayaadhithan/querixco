@@ -16,6 +16,7 @@ import { Route as FootwearRouteImport } from './routes/footwear'
 import { Route as FashionRouteImport } from './routes/fashion'
 import { Route as DevelopersRouteImport } from './routes/developers'
 import { Route as ClothingRouteImport } from './routes/clothing'
+import { Route as CareersRouteImport } from './routes/careers'
 import { Route as BeautyRouteImport } from './routes/beauty'
 import { Route as AnalyticsRouteImport } from './routes/analytics'
 import { Route as IndexRouteImport } from './routes/index'
@@ -73,6 +74,11 @@ const DevelopersRoute = DevelopersRouteImport.update({
 const ClothingRoute = ClothingRouteImport.update({
   id: '/clothing',
   path: '/clothing',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CareersRoute = CareersRouteImport.update({
+  id: '/careers',
+  path: '/careers',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BeautyRoute = BeautyRouteImport.update({
@@ -198,6 +204,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/analytics': typeof AnalyticsRouteWithChildren
   '/beauty': typeof BeautyRoute
+  '/careers': typeof CareersRoute
   '/clothing': typeof ClothingRoute
   '/developers': typeof DevelopersRouteWithChildren
   '/fashion': typeof FashionRoute
@@ -230,6 +237,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/analytics': typeof AnalyticsRouteWithChildren
   '/beauty': typeof BeautyRoute
+  '/careers': typeof CareersRoute
   '/clothing': typeof ClothingRoute
   '/developers': typeof DevelopersRouteWithChildren
   '/fashion': typeof FashionRoute
@@ -263,6 +271,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/analytics': typeof AnalyticsRouteWithChildren
   '/beauty': typeof BeautyRoute
+  '/careers': typeof CareersRoute
   '/clothing': typeof ClothingRoute
   '/developers': typeof DevelopersRouteWithChildren
   '/fashion': typeof FashionRoute
@@ -297,6 +306,7 @@ export interface FileRouteTypes {
     | '/'
     | '/analytics'
     | '/beauty'
+    | '/careers'
     | '/clothing'
     | '/developers'
     | '/fashion'
@@ -329,6 +339,7 @@ export interface FileRouteTypes {
     | '/'
     | '/analytics'
     | '/beauty'
+    | '/careers'
     | '/clothing'
     | '/developers'
     | '/fashion'
@@ -361,6 +372,7 @@ export interface FileRouteTypes {
     | '/'
     | '/analytics'
     | '/beauty'
+    | '/careers'
     | '/clothing'
     | '/developers'
     | '/fashion'
@@ -394,6 +406,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AnalyticsRoute: typeof AnalyticsRouteWithChildren
   BeautyRoute: typeof BeautyRoute
+  CareersRoute: typeof CareersRoute
   ClothingRoute: typeof ClothingRoute
   DevelopersRoute: typeof DevelopersRouteWithChildren
   FashionRoute: typeof FashionRoute
@@ -460,6 +473,13 @@ declare module '@tanstack/react-router' {
       path: '/clothing'
       fullPath: '/clothing'
       preLoaderRoute: typeof ClothingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/careers': {
+      id: '/careers'
+      path: '/careers'
+      fullPath: '/careers'
+      preLoaderRoute: typeof CareersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/beauty': {
@@ -704,6 +724,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AnalyticsRoute: AnalyticsRouteWithChildren,
   BeautyRoute: BeautyRoute,
+  CareersRoute: CareersRoute,
   ClothingRoute: ClothingRoute,
   DevelopersRoute: DevelopersRouteWithChildren,
   FashionRoute: FashionRoute,

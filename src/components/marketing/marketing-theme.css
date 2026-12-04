@@ -191,6 +191,58 @@
 .qx-site .qx-feature-grid h3 {
   font-size: 21px;
 }
+.qx-careers h1 {
+  font-size: clamp(36px, 4.7vw, 60px);
+  line-height: 1.12;
+  letter-spacing: -0.045em;
+}
+.qx-careers-intro {
+  max-width: 60ch;
+  padding-top: 16px;
+  color: var(--qx-muted);
+}
+.qx-careers-openings {
+  margin-top: 48px;
+}
+.qx-careers-openings h2 {
+  font-size: 27px;
+}
+.qx-careers-openings > p {
+  max-width: 65ch;
+  padding-top: 8px;
+  color: var(--qx-muted);
+}
+.qx-site .qx-careers-openings .qx-feature-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  margin-top: 20px;
+}
+.qx-careers-openings article {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.qx-careers-openings article > p {
+  margin-bottom: 18px;
+}
+.qx-careers-openings h4 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.qx-careers-openings ul {
+  margin: 0 0 18px;
+  padding-inline-start: 18px;
+  color: var(--qx-muted);
+  font-size: 13px;
+  line-height: 1.7;
+  list-style: disc outside;
+}
+.qx-careers-openings li + li {
+  margin-top: 6px;
+}
+.qx-careers-openings article > a {
+  margin-top: auto;
+}
 .qx-site .qx-journey {
   background: #1a2b45;
   border-color: #2b3d56;

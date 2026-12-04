@@ -7,7 +7,7 @@ import "./landing.css";
 
 export function LandingPage() {
   return (
-    <MarketingShell>
+    <MarketingShell showSponsoredResource>
       <div className="ql-home">
         <section className="ql-hero qx-container" aria-labelledby="hero-title">
           <div className="ql-hero-copy">

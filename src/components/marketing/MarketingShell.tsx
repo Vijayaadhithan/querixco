@@ -28,7 +28,15 @@ const products = [
 ];
 const links = [["Developers", "/developers"]];
 
-export function MarketingShell({ children, active }: { children: ReactNode; active?: string }) {
+export function MarketingShell({
+  children,
+  active,
+  showSponsoredResource = false,
+}: {
+  children: ReactNode;
+  active?: string;
+  showSponsoredResource?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const productMenu = useRef<HTMLDetailsElement>(null);
@@ -183,6 +191,9 @@ export function MarketingShell({ children, active }: { children: ReactNode; acti
             <div>
               <span className="qx-label">CONTACT & INFORMATION</span>
               <a href="/request-demo">Contact & demos</a>
+              <a href="/careers" aria-current={active === "/careers" ? "page" : undefined}>
+                Careers
+              </a>
               <a href="/privacy">Privacy</a>
               <a href="/legal">Website terms</a>
               <a href="mailto:hello@querix.co">
@@ -193,6 +204,16 @@ export function MarketingShell({ children, active }: { children: ReactNode; acti
           <div className="qx-footer-bottom">
             <span>© {new Date().getFullYear()} Querix AI</span>
             <span>Search with intent. Shop in conversation.</span>
+            {showSponsoredResource && (
+              <p className="qx-footer-sponsor">
+                Sponsored resource ·{" "}
+                <a href="https://www.investorlist.com/" rel="sponsored">
+                  Investorlist.com
+                </a>{" "}
+                offers curated, downloadable lists of startup investors, including angel investors,
+                venture capital firms, and family offices.
+              </p>
+            )}
           </div>
         </div>
       </footer>
