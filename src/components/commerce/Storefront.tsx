@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight, Heart, Search, Sparkles, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Heart, LoaderCircle, Search, Sparkles, X } from "lucide-react";
 import { Brand } from "@/components/marketing/Brand";
 import { STOREFRONTS, type StorefrontID, commerceURL } from "@/features/commerce/storefronts";
-import { COLLECTION_PAGE_SIZE, COLLECTIONS } from "@/features/commerce/collections";
+import { COLLECTION_PAGE_SIZE, COLLECTIONS, PRICE_PRESETS } from "@/features/commerce/collections";
 import type { Product } from "@/features/commerce/model";
 import { ProductCard } from "./ProductCard";
 import { Comparison } from "./ProductComparison";
@@ -14,6 +14,7 @@ export function StoreHeader({
   allowed,
   account,
   disabled = false,
+  searchBusy = false,
   onSearch,
   onAssistant,
   onSaved,
@@ -22,6 +23,7 @@ export function StoreHeader({
   allowed: StorefrontID[];
   account: ReactNode;
   disabled?: boolean;
+  searchBusy?: boolean;
   onSearch?: (text: string) => void;
   onAssistant?: () => void;
   onSaved?: () => void;
@@ -30,13 +32,11 @@ export function StoreHeader({
   const shop = useShop();
   return (
     <header className="store-header">
-      <div className="store-announcement">A little inspiration. A more personal way to shop.</div>
       <div className="store-header-main">
         <a href="/demo/commerce" className="store-brand" aria-label="Querix shop home">
           <Brand />
-          <span>THE SHOP</span>
         </a>
-        {onSearch ? (
+        {onSearch && (
           <form
             className="store-search"
             role="search"
@@ -44,7 +44,6 @@ export function StoreHeader({
               e.preventDefault();
               if (query.trim() && !disabled) {
                 onSearch(query.trim());
-                setQuery("");
               }
             }}
           >
@@ -54,14 +53,15 @@ export function StoreHeader({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               maxLength={1000}
-              placeholder="Search products, or tell us what you have in mind"
+              placeholder="Search products"
             />
             <button disabled={disabled || !query.trim()} type="submit">
-              Search
+              {searchBusy ? (
+                <LoaderCircle size={16} className="commerce-spin" aria-hidden="true" />
+              ) : null}
+              {searchBusy ? "Searching" : "Search"}
             </button>
           </form>
-        ) : (
-          <p className="store-header-note">Discover something that feels like you.</p>
         )}
         <div className="store-header-actions">
           {onSaved && (
@@ -90,7 +90,7 @@ export function StoreHeader({
       <div className="store-navigation">
         <nav aria-label="Shop departments">
           <a href="/demo/commerce" aria-current={!storefront ? "page" : undefined}>
-            Discover
+            Shop
           </a>
           {allowed.map((id) => (
             <a key={id} href={`/${id}`} aria-current={storefront === id ? "page" : undefined}>
@@ -99,7 +99,11 @@ export function StoreHeader({
           ))}
         </nav>
         {onAssistant && (
-          <button className="store-assistant-toggle" onClick={onAssistant}>
+          <button
+            className="store-assistant-toggle"
+            onClick={onAssistant}
+            aria-label="Shopping assistant"
+          >
             <Sparkles size={16} /> Shopping assistant
           </button>
         )}
@@ -150,7 +154,10 @@ export function CatalogBrowse({
       setComparing(false);
       setDetail(null);
       try {
-        const params = new URLSearchParams({ collection: String(selected) });
+        const params = new URLSearchParams({
+          collection: String(selected),
+          page_size: String(COLLECTION_PAGE_SIZE),
+        });
         if (cursor) params.set("cursor", cursor);
         if (price) params.set("max_price", price);
         const response = await fetch(commerceURL(`browse?${params}`, storefront), {
@@ -220,7 +227,7 @@ export function CatalogBrowse({
             }}
           >
             <option value="">Any price</option>
-            {[25, 50, 100, 200].map((amount) => (
+            {PRICE_PRESETS.map((amount) => (
               <option key={amount} value={amount}>
                 ${amount} or less
               </option>

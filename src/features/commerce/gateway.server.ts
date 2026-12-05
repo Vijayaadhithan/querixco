@@ -4,7 +4,6 @@ export type CommerceEnv = {
   COMMERCE_API_TOKEN?: string;
   COMMERCE_SESSION_SECRET?: string;
 };
-import { COLLECTION_PAGE_SIZE } from "./collections";
 import type { Product } from "./model";
 import { isStorefront, type StorefrontID } from "./storefronts";
 import {
@@ -209,6 +208,7 @@ export async function handleCommerceRequest(request: Request, env: CommerceEnv):
       const params = new URLSearchParams({ storefront });
       const fields = {
         collection: /^[0-3]$/,
+        page_size: /^(?:5|12)$/,
         max_price: /^(?:[1-9][0-9]{0,3}|10000)$/,
         cursor: /^[0-9a-f]{64}\.amazon:[A-Z0-9]{10}$/,
       };
@@ -225,15 +225,17 @@ export async function handleCommerceRequest(request: Request, env: CommerceEnv):
       if (!Array.isArray(data.products))
         return json({ error: "The collection is unavailable." }, 502);
       return json({
-        products: data.products.slice(0, COLLECTION_PAGE_SIZE).map((product, index) => ({
-          product_id: product.product_id,
-          title: product.title,
-          brand: product.brand,
-          price: product.price,
-          attributes: product.attributes,
-          image_urls: product.image_urls?.slice(0, 1),
-          display_position: index + 1,
-        })),
+        products: data.products
+          .slice(0, Number(params.get("page_size") ?? 5))
+          .map((product, index) => ({
+            product_id: product.product_id,
+            title: product.title,
+            brand: product.brand,
+            price: product.price,
+            attributes: product.attributes,
+            image_urls: product.image_urls?.slice(0, 1),
+            display_position: index + 1,
+          })),
         next_cursor: data.next_cursor ?? null,
       });
     }

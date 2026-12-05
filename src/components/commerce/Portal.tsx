@@ -11,7 +11,7 @@ import {
   Footprints,
   Watch,
 } from "lucide-react";
-import { listLive, liveStatus, newLive, openLive } from "@/features/commerce/client";
+import { listLive, liveStatus, openLive } from "@/features/commerce/client";
 import { CommerceHeader } from "./CommerceChrome";
 import { STOREFRONTS, type StorefrontID } from "@/features/commerce/storefronts";
 import {
@@ -362,13 +362,12 @@ function CategoryEntry({ id }: { id: StorefrontID }) {
       mounted = false;
     };
   }, [id]);
-  async function enter(fresh: boolean) {
+  async function enter() {
     setBusy(true);
     setError("");
     try {
-      if (fresh) await newLive(id);
-      else if (resume && resume !== "active") await openLive(resume, id);
-      window.location.assign("/" + id);
+      if (resume && resume !== "active") await openLive(resume, id);
+      window.location.assign(`/${id}#assistant`);
     } catch {
       setError("Could not open this chat. Try again.");
       setBusy(false);
@@ -380,27 +379,21 @@ function CategoryEntry({ id }: { id: StorefrontID }) {
         {COLLECTIONS[id].image ? (
           <img src={COLLECTIONS[id].image} alt="" />
         ) : (
-          <Icon size={90} strokeWidth={1} aria-hidden="true" />
+          <Icon size={46} strokeWidth={1.3} aria-hidden="true" />
         )}
       </a>
-      <div className="portal-category-top">
-        <span className="portal-icon">
-          <Icon size={24} />
-        </span>
-      </div>
       <h2>{category.label}</h2>
-      <p>{COLLECTIONS[id].description}</p>
       <div className="portal-category-actions">
         {ready ? (
           <>
             {resume && (
-              <button disabled={busy} onClick={() => void enter(false)}>
-                Continue shopping
+              <button disabled={busy} onClick={() => void enter()}>
+                Continue chat
               </button>
             )}
-            <button disabled={busy} onClick={() => void enter(true)}>
-              Browse collection
-            </button>
+            <a href={`/${id}`}>
+              Shop {category.label} <ArrowRight size={14} aria-hidden="true" />
+            </a>
           </>
         ) : (
           <a href={`/${id}`}>Browse {category.label}</a>
@@ -416,30 +409,9 @@ export function Workspace() {
     <div className="commerce-app store-page store-home">
       <StoreHeader allowed={user.storefronts} account={<PortalAccountBar user={user} />} />
       <main className="store-home-main">
-        <section className="store-home-hero">
-          <div>
-            <span className="store-eyebrow">WELCOME TO THE QUERIX SHOP</span>
-            <h1>
-              Good finds.
-              <br />
-              Made personal.
-            </h1>
-            <p>
-              Explore the collections. Discover what you love. And when you need a little guidance,
-              your shopping assistant is right there.
-            </p>
-            <a href="#departments">Explore the collections</a>
-          </div>
-          <div className="store-home-collage">
-            <img src="/commerce/photos/blue-shirt.webp" alt="" />
-            <img src="/commerce/photos/daily-cream.webp" alt="" />
-            <span>A little more you.</span>
-          </div>
-        </section>
-        <section className="portal-heading" id="departments">
-          <h2>Find your next favorite</h2>
-          <p>Your collections. A more personal way to shop.</p>
-        </section>
+        <header className="store-home-heading">
+          <h1>Shop by department</h1>
+        </header>
         {user.storefronts.length ? (
           <div className="portal-category-grid">
             {(Object.keys(STOREFRONTS) as StorefrontID[])

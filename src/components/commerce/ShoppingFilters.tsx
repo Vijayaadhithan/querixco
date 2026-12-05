@@ -1,5 +1,6 @@
 import { useState } from "react";
-import type { Commerce, Task, Message } from "@/features/commerce/model";
+import { latestGroups, type Commerce, type Task, type Message } from "@/features/commerce/model";
+import { PRICE_PRESETS } from "@/features/commerce/collections";
 
 const fields = [
   "maximum price",
@@ -182,5 +183,154 @@ export function ShoppingFilters({
         </form>
       )}
     </section>
+  );
+}
+
+const listingFields = ["size", "color", "material", "style", "scent"] as const;
+type ListingField = (typeof listingFields)[number];
+
+function getFacetOptions(messages: Message[], task: Task, field: ListingField) {
+  const options = new Map<string, string>();
+  // Use the latest compatible result set before applying this facet, so another
+  // available value can be selected without first clearing the active value.
+  for (const message of messages.slice().reverse()) {
+    if (message.superseded || !message.commerce) continue;
+    const source = message.commerce.preferences.tasks.find((item) => item.id === task.id);
+    if (
+      !source ||
+      source.query !== task.query ||
+      source.need !== task.need ||
+      source.recipient !== task.recipient
+    )
+      continue;
+    if (
+      String(source.filters.min_price ?? "") !== String(task.filters.min_price ?? "") ||
+      String(source.filters.max_price ?? "") !== String(task.filters.max_price ?? "")
+    )
+      continue;
+    const sourceFields = source.filters.attributes ?? {};
+    const currentFields = task.filters.attributes ?? {};
+    const different = [
+      ...new Set([...Object.keys(sourceFields), ...Object.keys(currentFields)]),
+    ].some((name) => name !== field && sourceFields[name] !== currentFields[name]);
+    if (different) continue;
+    const group = latestGroups([message]).find(
+      (item) => item.task_id === task.id && item.action === "recommend",
+    );
+    if (!group?.products.length) continue;
+    for (const product of group.products) {
+      const value = product.attributes[field]?.value;
+      if (
+        typeof value !== "string" ||
+        !value.trim() ||
+        value.length > 120 ||
+        /[\r\n\0]/.test(value)
+      )
+        continue;
+      options.set(value.toLowerCase(), value);
+    }
+    if (!sourceFields[field]) break;
+  }
+  const selected = valueOf(task, field);
+  if (selected) options.set(selected.toLowerCase(), selected);
+  return [...options.values()].sort((a, b) => a.localeCompare(b, "en-US", { numeric: true }));
+}
+
+const priceFormatter = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  maximumFractionDigits: 2,
+  minimumFractionDigits: 0,
+});
+
+export function ShoppingFacets({
+  current,
+  messages,
+  disabled,
+  onSend,
+}: {
+  current: Commerce["preferences"];
+  messages: Message[];
+  disabled: boolean;
+  onSend: (text: string) => void;
+}) {
+  const [selected, setSelected] = useState<number | null>(null);
+  const task =
+    current.tasks.find((item) => item.id === selected) ??
+    current.tasks.find((item) => item.id === current.active_task_id) ??
+    current.tasks[0];
+  if (!task) return null;
+  return (
+    <aside className="store-facets" aria-label="Filter search results">
+      <h3>Filters</h3>
+      {current.tasks.length > 1 && (
+        <label>
+          Shopping item
+          <select
+            value={task.id}
+            disabled={disabled}
+            onChange={(event) => setSelected(Number(event.target.value))}
+          >
+            {current.tasks.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.query}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {(["maximum price", "minimum price"] as const).map((field) => {
+        const maximum = field === "maximum price";
+        const value = valueOf(task, field);
+        const other = Number(
+          valueOf(task, maximum ? "minimum price" : "maximum price") || (maximum ? 0 : Infinity),
+        );
+        const presets = PRICE_PRESETS.filter((amount) =>
+          maximum ? amount >= other : amount <= other,
+        );
+        const options = [...new Set([...presets.map(String), ...(value ? [value] : [])])]
+          .filter((option) => option === value || Number(option) !== Number(value))
+          .sort((a, b) => Number(a) - Number(b));
+        return (
+          <label key={field}>
+            {maximum ? "Maximum price" : "Minimum price"}
+            <select
+              value={value}
+              disabled={disabled}
+              onChange={(event) => onSend(command(task, field, event.target.value))}
+            >
+              <option value="">{maximum ? "Any price" : "No minimum"}</option>
+              {options.map((option) => (
+                <option key={option} value={option}>
+                  {priceFormatter.format(Number(option))}
+                  {maximum ? " or less" : " or more"}
+                </option>
+              ))}
+            </select>
+          </label>
+        );
+      })}
+      {listingFields.map((field) => {
+        const options = getFacetOptions(messages, task, field);
+        if (!options.length) return null;
+        return (
+          <label key={field}>
+            {field[0].toUpperCase() + field.slice(1)}
+            <select
+              value={valueOf(task, field)}
+              disabled={disabled}
+              onChange={(event) => onSend(command(task, field, event.target.value))}
+            >
+              <option value="">Any {field}</option>
+              {options.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
+          </label>
+        );
+      })}
+    </aside>
   );
 }

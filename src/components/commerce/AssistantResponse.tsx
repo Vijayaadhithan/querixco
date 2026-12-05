@@ -1,10 +1,8 @@
 import { useState } from "react";
 import { useShop } from "./ShopContext";
-import { LayoutGrid } from "lucide-react";
 import { usePortalUser } from "@/features/commerce/portal-context";
 import { latestGroups, type Commerce, type Group, type Product } from "@/features/commerce/model";
 import { STOREFRONTS, isStorefront } from "@/features/commerce/storefronts";
-import { COLLECTION_PAGE_SIZE } from "@/features/commerce/collections";
 import { Comparison, ComparePicker, ProductOptions } from "./ProductComparison";
 
 function MoreResults({
@@ -39,9 +37,7 @@ function MoreResults({
       <button
         type="button"
         disabled={disabled}
-        onClick={() =>
-          onSend(`Show me ${COLLECTION_PAGE_SIZE} more options for task ${group.task_id}`)
-        }
+        onClick={() => onSend(`More options for task ${group.task_id}`)}
       >
         Show more products
       </button>
@@ -80,7 +76,6 @@ export function AssistantResponse({
   actionable,
   previousGroups = [],
   placement = "inline",
-  onOpenResults,
   disabled,
   onSend,
 }: {
@@ -90,12 +85,12 @@ export function AssistantResponse({
   actionable: boolean;
   previousGroups?: Group[];
   placement?: "inline" | "chat" | "results";
-  onOpenResults?: () => void;
   disabled: boolean;
   onSend: (message: string) => void;
 }) {
   const portalUser = usePortalUser();
   const shop = useShop();
+  const storefrontResults = placement === "results" && Boolean(portalUser);
   const groups = commerce
     ? latestGroups([{ id: "response", role: "assistant", content, commerce }])
     : [];
@@ -142,7 +137,6 @@ export function AssistantResponse({
   if (!groups.some((group) => group.products.length))
     return <p className="chat-prose">{content}</p>;
   if (placement === "chat") {
-    const count = groups.reduce((total, group) => total + group.products.length, 0);
     const text = (commerce?.groups?.length ? content : groups[0]?.reply || content).trim();
     const summary = text.split(/(?:^|\n)\s*1\./)[0].trim();
     const fallback =
@@ -154,18 +148,6 @@ export function AssistantResponse({
     return (
       <div className="chat-response-content">
         {(summary || fallback) && <p className="chat-prose">{summary || fallback}</p>}
-        {onOpenResults && (
-          <button type="button" className="shop-result-link" onClick={onOpenResults}>
-            <LayoutGrid size={15} aria-hidden="true" />
-            {commerce?.action === "compare"
-              ? "View comparison"
-              : commerce?.action === "details"
-                ? "View listing"
-                : commerce?.action === "answer"
-                  ? "View listing evidence"
-                  : `View ${count} ${count === 1 ? "result" : "results"}`}
-          </button>
-        )}
       </div>
     );
   }
@@ -201,7 +183,7 @@ export function AssistantResponse({
             <MoreResults
               group={group}
               sample={sample}
-              fixedBatch={placement === "results" && Boolean(portalUser)}
+              fixedBatch={storefrontResults}
               disabled={disabled}
               onSend={onSend}
             />
@@ -220,6 +202,9 @@ export function AssistantResponse({
             : group.action === "details"
               ? "Here are the details from the listing."
               : (group.reply || content).split(/\n\s*1\./)[0];
+        const notice = storefrontResults
+          ? intro.replace(/\s*Prices are historical USD[.;] Stock is unverified\.?/gi, "")
+          : intro;
         return (
           <section
             className="chat-product-response"
@@ -229,17 +214,24 @@ export function AssistantResponse({
             {groups.length > 1 && <h3>{group.query || `Task ${group.task_id}`}</h3>}
             {placement === "inline" && <p className="chat-prose">{intro}</p>}
             {placement === "results" &&
-              /partial match|not every listing|not all|unverified|saved results/i.test(intro) && (
+              /partial match|not every listing|not all|unverified|saved results/i.test(notice) && (
                 <p className="shop-match-notice" role="note">
-                  {intro}
+                  {notice}
                 </p>
               )}
-            {hasResultList && (
+            {hasResultList && (!storefrontResults || groups.length > 1) && (
               <div className="chat-results-bar">
                 <p className="chat-results-count">
-                  {optionsCount} {optionsCount === 1 ? "option" : "options"} in this batch
+                  {optionsCount}{" "}
+                  {storefrontResults
+                    ? optionsCount === 1
+                      ? "result"
+                      : "results"
+                    : optionsCount === 1
+                      ? "option in this batch"
+                      : "options in this batch"}
                 </p>
-                {followUps}
+                {!storefrontResults && followUps}
               </div>
             )}
             {group.action === "compare" && (
@@ -259,6 +251,7 @@ export function AssistantResponse({
                 }
                 group={group}
                 sample={sample}
+                storefrontResults={storefrontResults}
                 disabled={disabled}
                 onAsk={
                   actionable && shop?.ask
@@ -270,11 +263,11 @@ export function AssistantResponse({
                 onSend={onSend}
               />
             )}
-            {!hasResultList && followUps}
+            {(!hasResultList || storefrontResults) && followUps}
           </section>
         );
       })}
-      {content && (
+      {content && (!storefrontResults || commerce?.action !== "recommend") && (
         <details className="chat-full-response">
           <summary>Read full listing explanation</summary>
           <p className="chat-prose">{content}</p>
@@ -283,7 +276,9 @@ export function AssistantResponse({
       <p className="chat-evidence-note">
         {sample
           ? "Fictional sample products and prices."
-          : "Historical USD prices · Listing claims, not verified suitability or current stock."}
+          : storefrontResults
+            ? "Stock and suitability are unverified."
+            : "Historical USD prices · Listing claims, not verified suitability or current stock."}
       </p>
     </div>
   );

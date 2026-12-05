@@ -43,7 +43,7 @@ import { sampleTurn } from "@/features/commerce/sample";
 import { PortalAccountBar } from "./Portal";
 import { CommerceHeader } from "./CommerceChrome";
 import { Brand } from "@/components/marketing/Brand";
-import { ShoppingFilters } from "./ShoppingFilters";
+import { ShoppingFacets, ShoppingFilters } from "./ShoppingFilters";
 import { AssistantResponse } from "./AssistantResponse";
 import { SavedSearches } from "./SavedSearches";
 import { pinReference, shopperMessage } from "@/features/commerce/display-references";
@@ -259,6 +259,10 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
         if (disposed) return;
         setAvailable(status.available);
         if (storefront) {
+          if (window.location.hash === "#assistant") {
+            setCatalogView(false);
+            setWorkspaceView("chat");
+          }
           try {
             const transfer = JSON.parse(
               sessionStorage.getItem(`querix-transfer-${storefront}`) ?? "null",
@@ -547,7 +551,22 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
                     ],
                   },
             );
-            if (!next) break;
+            if (!next) {
+              if (
+                storefront &&
+                (["recommend", "multi"].includes(result.commerce.action) ||
+                  result.commerce.products.length)
+              ) {
+                setCatalogView(false);
+                setWorkspaceView("results");
+              } else if (
+                storefront &&
+                (result.commerce.action === "clarify" || result.commerce.handoff?.targets.length)
+              ) {
+                setWorkspaceView("chat");
+              }
+              break;
+            }
             operation = { ...next, sessionId: completed.sessionId, following: remaining };
             savePending(operation);
             setStreamText("");
@@ -597,6 +616,8 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
       setState,
       setStorageNote,
       setRetryAt,
+      setCatalogView,
+      setWorkspaceView,
     ],
   );
   const acceptingFollowups = busy && Boolean(pending);
@@ -719,9 +740,10 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
               )
             }
             disabled={composerDisabled}
+            searchBusy={busy && Boolean(pending)}
             onSearch={(text) => {
               setCatalogView(false);
-              returnToChat();
+              setWorkspaceView("results");
               void send(text);
             }}
             onAssistant={workspaceView === "chat" ? closeAssistant : returnToChat}
@@ -949,7 +971,6 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
                   <div className="store-assistant-heading">
                     <div>
                       <strong>Your shopping assistant</strong>
-                      <span>A little help finding the right thing.</span>
                     </div>
                     <button aria-label="Close shopping assistant" onClick={closeAssistant}>
                       <X size={19} />
@@ -1061,18 +1082,6 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
                             sample={mode === "sample"}
                             previousGroups={beforeTurn[index]}
                             placement={section ? "chat" : "inline"}
-                            onOpenResults={
-                              section && (message === lastBatch || message === lastProductResponse)
-                                ? () => {
-                                    setClosedInspectionId(
-                                      message === lastBatch
-                                        ? (lastProductResponse?.id ?? null)
-                                        : null,
-                                    );
-                                    openResults();
-                                  }
-                                : undefined
-                            }
                             actionable={message === lastResponse}
                             disabled={busy || Boolean(pending)}
                             onSend={(text) => void send(text)}
@@ -1109,7 +1118,6 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
                             content={streamText}
                             commerce={streamCommerce}
                             placement={section ? "chat" : "inline"}
-                            onOpenResults={provisionalBatch ? openResults : undefined}
                             sample={false}
                             actionable={false}
                             disabled
@@ -1291,10 +1299,15 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
                             : inspection
                               ? "Listing details"
                               : resultBatch
-                                ? "Your finds"
+                                ? resultHeading || "Search results"
                                 : "Discover"}
                       </h2>
-                      {resultHeading && !inspection && <p>{resultHeading}</p>}
+                      {resultBatch && !inspection && (
+                        <p>
+                          {resultCount} {resultCount === 1 ? "result" : "results"} · Historical
+                          prices in USD
+                        </p>
+                      )}
                     </div>
                     {portalUser && !showCatalog && (
                       <button
@@ -1330,7 +1343,7 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
                         These are your previous results. Check the reply in chat before choosing.
                       </p>
                     )}
-                  {!catalogView && mode === "live" && tasks.length > 0 && (
+                  {!portalUser && !catalogView && mode === "live" && tasks.length > 0 && (
                     <ShoppingFilters
                       key={`${state.sessionId}:${state.preferences.active_task_id}:${lastResponse?.id}`}
                       current={state.preferences}
@@ -1347,15 +1360,25 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
                       hidden={Boolean((!showCatalog && inspection) || openingId)}
                     >
                       {!showCatalog && resultBatch ? (
-                        <AssistantResponse
-                          content={provisionalBatch ? "" : (lastBatch?.content ?? "")}
-                          commerce={resultBatch}
-                          placement="results"
-                          actionable={!provisionalBatch}
-                          sample={mode === "sample"}
-                          disabled={busy || Boolean(pending)}
-                          onSend={(text) => void send(text)}
-                        />
+                        <div className={portalUser ? "store-search-results" : undefined}>
+                          {portalUser && tasks.length > 0 && (
+                            <ShoppingFacets
+                              current={state.preferences}
+                              messages={state.messages}
+                              disabled={busy || Boolean(pending)}
+                              onSend={(text) => void send(text)}
+                            />
+                          )}
+                          <AssistantResponse
+                            content={provisionalBatch ? "" : (lastBatch?.content ?? "")}
+                            commerce={resultBatch}
+                            placement="results"
+                            actionable={!provisionalBatch}
+                            sample={mode === "sample"}
+                            disabled={busy || Boolean(pending)}
+                            onSend={(text) => void send(text)}
+                          />
+                        </div>
                       ) : showCatalog && (portalUser || (initialized && state.sessionId)) ? (
                         <CatalogBrowse
                           onAssistant={returnToChat}

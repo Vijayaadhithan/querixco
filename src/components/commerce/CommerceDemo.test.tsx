@@ -991,10 +991,74 @@ it("starts with browsing and collapsed history, then connects store search to th
     "clothing",
     "test-session",
   );
-  expect(element.querySelector(".shop-workspace")?.getAttribute("data-view")).toBe("chat");
-  await act(async () => button("Close shopping assistant").click());
   expect(element.querySelector(".shop-workspace")?.getAttribute("data-view")).toBe("results");
+  expect(input.value).toBe("Cotton shirts under $40");
   expect(element.querySelectorAll(".shop-results .commerce-product").length).toBeGreaterThan(0);
+});
+
+it("automatically displays every retrieved card and offers catalog filter values", async () => {
+  const products = Array.from({ length: 16 }, (_, index) => ({
+    product_id: `amazon:B${String(index + 1).padStart(9, "0")}`,
+    title: `Cotton shirt ${index + 1}`,
+    price: { amount: "19.99", currency: "USD" },
+    attributes: {
+      size: { value: index % 2 ? "M" : "S" },
+      color: { value: index % 2 ? "Blue" : "White" },
+    },
+  }));
+  const task = { id: 7, query: "cotton shirt", filters: { max_price: "29.99" } };
+  const first = {
+    action: "recommend",
+    products,
+    preferences: { tasks: [task], active_task_id: 7 },
+  };
+  const message = "Cotton shirts under $30";
+  vi.mocked(client.sendLive)
+    .mockResolvedValueOnce({ message_id: 2, reply: "Here are 16 options.", commerce: first })
+    .mockResolvedValueOnce({
+      message_id: 4,
+      reply: "Here are the blue shirts.",
+      commerce: {
+        ...first,
+        products: products.filter((item) => item.attributes.color.value === "Blue"),
+        preferences: {
+          active_task_id: 7,
+          tasks: [{ ...task, filters: { ...task.filters, attributes: { color: "Blue" } } }],
+        },
+      },
+    });
+  await renderPortal(false);
+  await act(async () => button("Shopping assistant").click());
+  await submitText(message);
+  expect(element.querySelector(".shop-workspace")?.getAttribute("data-view")).toBe("results");
+  expect(element.querySelectorAll(".store-search-results .commerce-product")).toHaveLength(16);
+  expect(element.textContent).not.toContain("View 16 results");
+  expect(element.querySelector(".shop-results-header")?.textContent).toContain("16 results");
+  const dropdown = (name: string) =>
+    [...element.querySelectorAll<HTMLSelectElement>(".store-facets select")].find((select) =>
+      select.labels?.[0]?.textContent?.startsWith(name),
+    )!;
+  const colorOptions = () => [...dropdown("Color").options].map((option) => option.value);
+  expect(colorOptions()).toEqual(["", "Blue", "White"]);
+  expect([...dropdown("Size").options].map((option) => option.value)).toEqual(["", "M", "S"]);
+  expect(dropdown("Maximum price").value).toBe("29.99");
+  expect(dropdown("Scent")).toBeUndefined();
+  await act(async () => {
+    const color = dropdown("Color");
+    color.value = "Blue";
+    color.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(client.sendLive).toHaveBeenLastCalledWith(
+    "For task 7, set color to Blue",
+    expect.any(String),
+    expect.any(Function),
+    expect.any(AbortSignal),
+    "clothing",
+    "test-session",
+  );
+  expect(element.querySelectorAll(".store-search-results .commerce-product")).toHaveLength(8);
+  expect(dropdown("Color").value).toBe("Blue");
+  expect(colorOptions()).toEqual(["", "Blue", "White"]);
 });
 
 it("loads products while the assistant is still restoring chat history", async () => {

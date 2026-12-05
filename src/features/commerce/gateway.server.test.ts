@@ -520,24 +520,24 @@ it("browses a bounded collection with the shopper identity and no conversation c
   const cursor = `${"a".repeat(64)}.amazon:B000000001`;
   const fetchMock = vi
     .fn()
-    .mockResolvedValue(Response.json({ products: Array(6).fill(product), next_cursor: cursor }));
+    .mockResolvedValue(Response.json({ products: Array(13).fill(product), next_cursor: cursor }));
   vi.stubGlobal("fetch", fetchMock);
   const response = await handleCommerceRequest(
-    req(`browse?collection=1&max_price=25&cursor=${cursor}`),
+    req(`browse?collection=1&page_size=12&max_price=25&cursor=${cursor}`),
     env,
   );
   expect(response.status).toBe(200);
   expect(fetchMock).toHaveBeenCalledTimes(1);
   const [url, init] = fetchMock.mock.calls[0];
   expect(url).toBe(
-    `http://127.0.0.1:8000/catalog/browse?storefront=beauty&collection=1&max_price=25&cursor=${encodeURIComponent(cursor)}`,
+    `http://127.0.0.1:8000/catalog/browse?storefront=beauty&collection=1&page_size=12&max_price=25&cursor=${encodeURIComponent(cursor)}`,
   );
   expect(init.headers.authorization).toBe(`Bearer ${userToken}`);
   expect(response.headers.get("cache-control")).toContain("no-store");
   const data = await response.json();
   expect(data.products[0].ranking).toBeUndefined();
   expect(data.products[0].display_position).toBe(1);
-  expect(data.products).toHaveLength(5);
+  expect(data.products).toHaveLength(12);
   expect(data.next_cursor).toBe(cursor);
 });
 it("preserves backend grant decisions and rejects invalid browse parameters", async () => {
@@ -555,6 +555,7 @@ it("preserves backend grant decisions and rejects invalid browse parameters", as
     "collection=-1",
     "collection=0&collection=1",
     "max_price=0",
+    "page_size=13",
     "cursor=invalid",
   ]) {
     expect((await handleCommerceRequest(req(`browse?${query}`), env)).status).toBe(400);

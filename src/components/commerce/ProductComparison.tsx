@@ -128,6 +128,7 @@ export function ProductOptions({
   group,
   maximum,
   sample,
+  storefrontResults = false,
   disabled,
   onDetails,
   onAsk,
@@ -137,6 +138,7 @@ export function ProductOptions({
   group: Group;
   maximum?: string | number | null;
   sample: boolean;
+  storefrontResults?: boolean;
   disabled: boolean;
   onDetails?: (p: Product) => void;
   onAsk?: (p: Product) => void;
@@ -172,8 +174,10 @@ export function ProductOptions({
     Math.round(max * 100) % 100 === 99 ? `under $${Math.ceil(max)}` : `$${max} or less`;
   return (
     <>
-      {withinBudget && <p className="product-shared-reason">All options are {budgetLabel}.</p>}
-      {sharedFacts.length > 0 && (
+      {withinBudget && !storefrontResults && (
+        <p className="product-shared-reason">All options are {budgetLabel}.</p>
+      )}
+      {sharedFacts.length > 0 && !storefrontResults && (
         <p className="product-shared-reason">
           <strong>In common</strong> · {sharedFacts.join(" ")}
         </p>
@@ -183,13 +187,15 @@ export function ProductOptions({
         role="region"
         aria-label="Product options"
       >
-        {products.map((product) => {
+        {products.map((product, index) => {
           const selected = chosen.includes(product.product_id);
           return (
             <ProductCard
               key={product.product_id}
               product={product}
               sample={sample}
+              catalog={storefrontResults && !details}
+              priority={storefrontResults && index === 0}
               details={details}
               disabled={disabled}
               showFacts

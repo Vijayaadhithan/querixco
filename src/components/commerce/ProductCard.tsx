@@ -102,6 +102,7 @@ export function ProductCard({
           {catalog && onDetails ? (
             <button
               className="store-product-title"
+              disabled={disabled}
               onClick={onDetails}
               aria-label={`View ${product.title}`}
             >

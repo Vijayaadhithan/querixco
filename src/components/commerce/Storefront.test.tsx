@@ -42,7 +42,7 @@ it.each(["clothing", "beauty", "footwear", "fashion"] as const)(
       ),
     );
     expect(fetch.mock.calls[0][0]).toBe(
-      `/api/commerce/browse?collection=0&storefront=${storefront}`,
+      `/api/commerce/browse?collection=0&page_size=12&storefront=${storefront}`,
     );
     expect(element.querySelectorAll(".store-product-grid .commerce-product")).toHaveLength(3);
     await act(async () =>
@@ -80,8 +80,8 @@ it("shows a recoverable browse error, then renders the retry without inventing p
   expect(element.querySelectorAll(".commerce-product")).toHaveLength(1);
 });
 
-it("pages five products at a time and starts over when a shopper selects a price", async () => {
-  const first = Array.from({ length: 5 }, (_, index) => ({
+it("pages twelve products at a time and starts over when a shopper selects a price", async () => {
+  const first = Array.from({ length: 12 }, (_, index) => ({
     ...SAMPLE_PRODUCTS[0],
     product_id: `id-${index}`,
   }));
@@ -107,14 +107,14 @@ it("pages five products at a time and starts over when a shopper selects a price
       />,
     ),
   );
-  expect(element.querySelectorAll(".commerce-product")).toHaveLength(5);
+  expect(element.querySelectorAll(".commerce-product")).toHaveLength(12);
   const pagination = () => element.querySelectorAll<HTMLButtonElement>(".store-pagination button");
   await act(async () => pagination()[1].click());
   expect(element.querySelectorAll(".commerce-product")).toHaveLength(1);
-  expect(element.querySelector(".store-catalog-status")?.textContent).toContain("6–6");
+  expect(element.querySelector(".store-catalog-status")?.textContent).toContain("13–13");
   expect(pagination()[1].disabled).toBe(true);
   await act(async () => pagination()[0].click());
-  expect(element.querySelectorAll(".commerce-product")).toHaveLength(5);
+  expect(element.querySelectorAll(".commerce-product")).toHaveLength(12);
   await act(async () => pagination()[1].click());
   await act(async () => {
     const select = element.querySelector("select")!;
@@ -122,7 +122,7 @@ it("pages five products at a time and starts over when a shopper selects a price
     select.dispatchEvent(new Event("change", { bubbles: true }));
   });
   expect(fetch.mock.lastCall?.[0]).toBe(
-    "/api/commerce/browse?collection=0&max_price=25&storefront=beauty",
+    "/api/commerce/browse?collection=0&page_size=12&max_price=25&storefront=beauty",
   );
   expect(element.querySelector(".store-pagination span")?.textContent).toBe("Page 1");
 });
