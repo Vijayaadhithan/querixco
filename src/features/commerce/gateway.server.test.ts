@@ -509,47 +509,55 @@ describe("draft sessions and history cleanup", () => {
 });
 
 it("browses a bounded collection with the shopper identity and no conversation creation", async () => {
-  const cookie = await bootstrap();
   const product = {
     product_id: "amazon:B000000001",
-    title: "Moisturizer",
+    title: "Shampoo",
     price: { amount: "20", currency: "USD" },
     attributes: {},
     image_urls: [],
     ranking: { private: true },
   };
-  const fetchMock = vi.fn().mockResolvedValue(Response.json({ results: [product] }));
-  mockUpstream(fetchMock);
-  const response = await handleCommerceRequest(req("browse?collection=1", "GET", cookie), env);
+  const cursor = `${"a".repeat(64)}.amazon:B000000001`;
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValue(Response.json({ products: Array(6).fill(product), next_cursor: cursor }));
+  vi.stubGlobal("fetch", fetchMock);
+  const response = await handleCommerceRequest(
+    req(`browse?collection=1&max_price=25&cursor=${cursor}`),
+    env,
+  );
   expect(response.status).toBe(200);
   expect(fetchMock).toHaveBeenCalledTimes(1);
   const [url, init] = fetchMock.mock.calls[0];
-  expect(url).toBe("http://127.0.0.1:8000/products/search");
+  expect(url).toBe(
+    `http://127.0.0.1:8000/catalog/browse?storefront=beauty&collection=1&max_price=25&cursor=${encodeURIComponent(cursor)}`,
+  );
   expect(init.headers.authorization).toBe(`Bearer ${userToken}`);
-  expect(JSON.parse(init.body)).toEqual({
-    query: "shampoo",
-    product_goal: "shampoo",
-    filters: { storefront_id: "beauty", family: "hair_care" },
-    limit: 12,
-    rerank: false,
-  });
   expect(response.headers.get("cache-control")).toContain("no-store");
   const data = await response.json();
   expect(data.products[0].ranking).toBeUndefined();
   expect(data.products[0].display_position).toBe(1);
+  expect(data.products).toHaveLength(5);
+  expect(data.next_cursor).toBe(cursor);
 });
-it("rejects unassigned departments, missing sessions, and invalid browse collections", async () => {
-  const cookie = await bootstrap();
-  const fetchMock = vi.fn();
-  mockUpstream(fetchMock);
+it("preserves backend grant decisions and rejects invalid browse parameters", async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValue(Response.json({ detail: "Category denied" }, { status: 403 }));
+  vi.stubGlobal("fetch", fetchMock);
+  expect((await handleCommerceRequest(req("browse?storefront=fashion"), env)).status).toBe(403);
   expect(
-    (await handleCommerceRequest(req("browse?storefront=fashion", "GET", cookie), env)).status,
-  ).toBe(403);
-  expect((await handleCommerceRequest(req("browse"), env)).status).toBe(401);
-  for (const query of ["collection=4", "collection=-1", "collection=0&collection=1"]) {
-    expect((await handleCommerceRequest(req(`browse?${query}`, "GET", cookie), env)).status).toBe(
-      400,
-    );
+    (await handleCommerceRequest(req("browse", "GET", undefined, undefined, { cookie: "" }), env))
+      .status,
+  ).toBe(401);
+  for (const query of [
+    "collection=4",
+    "collection=-1",
+    "collection=0&collection=1",
+    "max_price=0",
+    "cursor=invalid",
+  ]) {
+    expect((await handleCommerceRequest(req(`browse?${query}`), env)).status).toBe(400);
   }
-  expect(fetchMock).not.toHaveBeenCalled();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
 });

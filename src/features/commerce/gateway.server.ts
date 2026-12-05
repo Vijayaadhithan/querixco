@@ -4,7 +4,7 @@ export type CommerceEnv = {
   COMMERCE_API_TOKEN?: string;
   COMMERCE_SESSION_SECRET?: string;
 };
-import { COLLECTIONS } from "./collections";
+import { COLLECTION_PAGE_SIZE } from "./collections";
 import type { Product } from "./model";
 import { isStorefront, type StorefrontID } from "./storefronts";
 import {
@@ -204,6 +204,39 @@ export async function handleCommerceRequest(request: Request, env: CommerceEnv):
       return await handlePortalRequest(request, env);
     const token = portalToken(request);
     if (!token) return json({ error: "Sign in to continue" }, 401);
+    if (path === "/api/commerce/browse" && request.method === "GET") {
+      if (!storefront) return json({ error: "Choose a department" }, 400);
+      const params = new URLSearchParams({ storefront });
+      const fields = {
+        collection: /^[0-3]$/,
+        max_price: /^(?:[1-9][0-9]{0,3}|10000)$/,
+        cursor: /^[0-9a-f]{64}\.amazon:[A-Z0-9]{10}$/,
+      };
+      for (const [field, pattern] of Object.entries(fields)) {
+        const values = url.searchParams.getAll(field);
+        if (values.length > 1 || (values.length === 1 && !pattern.test(values[0])))
+          return json({ error: "Invalid collection request" }, 400);
+        if (values.length) params.set(field, values[0]);
+      }
+      // The catalog endpoint checks the portal identity and department grant in one request.
+      const response = await portalUpstream(env, token, `/catalog/browse?${params}`);
+      if (!response.ok) return await portalResponse(response);
+      const data = (await response.json()) as { products: Product[]; next_cursor: string | null };
+      if (!Array.isArray(data.products))
+        return json({ error: "The collection is unavailable." }, 502);
+      return json({
+        products: data.products.slice(0, COLLECTION_PAGE_SIZE).map((product, index) => ({
+          product_id: product.product_id,
+          title: product.title,
+          brand: product.brand,
+          price: product.price,
+          attributes: product.attributes,
+          image_urls: product.image_urls?.slice(0, 1),
+          display_position: index + 1,
+        })),
+        next_cursor: data.next_cursor ?? null,
+      });
+    }
     const identity = await portalUpstream(env, token, "/portal/me");
     if (!identity.ok) return await portalResponse(identity);
     const { user } = await identity.json();
@@ -236,37 +269,6 @@ export async function handleCommerceRequest(request: Request, env: CommerceEnv):
         },
         409,
       );
-    if (path === "/api/commerce/browse" && request.method === "GET") {
-      const index = url.searchParams.get("collection") ?? "0";
-      if (!/^[0-3]$/.test(index) || url.searchParams.getAll("collection").length > 1)
-        return json({ error: "Unknown collection" }, 400);
-      const collection = COLLECTIONS[storefront].items[Number(index)];
-      const response = await upstream(env, "/products/search", {
-        method: "POST",
-        body: JSON.stringify({
-          query: collection.query,
-          product_goal: collection.query,
-          filters: { storefront_id: storefront, family: collection.family },
-          limit: 12,
-          rerank: false,
-        }),
-      });
-      if (!response.ok) return await safeResponse(response);
-      const data = (await response.json()) as { results: Product[] };
-      if (!Array.isArray(data.results))
-        return json({ error: "The collection is unavailable." }, 502);
-      return json({
-        products: data.results.slice(0, 12).map((product, i) => ({
-          product_id: product.product_id,
-          title: product.title,
-          brand: product.brand,
-          price: product.price,
-          attributes: product.attributes,
-          image_urls: product.image_urls,
-          display_position: i + 1,
-        })),
-      });
-    }
     if (path === "/api/commerce/catalog" && request.method === "GET") {
       return await safeResponse(await upstream(env, "/catalog/summary"));
     }

@@ -996,6 +996,21 @@ it("starts with browsing and collapsed history, then connects store search to th
   expect(element.querySelector(".shop-workspace")?.getAttribute("data-view")).toBe("results");
   expect(element.querySelectorAll(".shop-results .commerce-product").length).toBeGreaterThan(0);
 });
+
+it("loads products while the assistant is still restoring chat history", async () => {
+  const history = deferred<Conversation>();
+  vi.mocked(client.connectLive).mockReturnValueOnce(history.promise);
+  await renderPortal(false);
+  expect(element.querySelectorAll(".store-browse .commerce-product")).toHaveLength(4);
+  expect(client.startLive).not.toHaveBeenCalled();
+  await act(async () =>
+    history.resolve({
+      sessionId: "test-session",
+      messages: [],
+      preferences: { tasks: [] },
+    }),
+  );
+});
 it("attaches a product question to its stable ID while showing a human-readable message", async () => {
   const first = shoeReply(2, "49.99");
   vi.mocked(client.sendLive)

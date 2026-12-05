@@ -6,6 +6,8 @@ export function ProductCard({
   product,
   sample = false,
   details = false,
+  catalog = false,
+  priority = false,
   onDetails,
   onAsk,
   onSimilar,
@@ -17,6 +19,8 @@ export function ProductCard({
   product: Product;
   sample?: boolean;
   details?: boolean;
+  catalog?: boolean;
+  priority?: boolean;
   onDetails?: () => void;
   onAsk?: () => void;
   onSimilar?: () => void;
@@ -28,12 +32,19 @@ export function ProductCard({
   const shop = useShop();
   const saved = shop?.saved.some((p) => p.product_id === product.product_id);
   const [failed, setFailed] = useState(false);
+  const [useOriginal, setUseOriginal] = useState(false);
   const candidate = product.image_urls?.[0];
   const image =
     candidate &&
     (/^https:\/\//.test(candidate) ||
       (sample && /^\/commerce\/(?:[a-z-]+\.svg|photos\/[a-z-]+\.webp)$/.test(candidate)))
       ? candidate
+      : undefined;
+  const thumbnail =
+    catalog && !useOriginal
+      ? image?.match(
+          /^(https:\/\/m\.media-amazon\.com\/images\/I\/[\w+-]+)(?:\._[^./]+_)?\.jpe?g$/i,
+        )?.[1]
       : undefined;
   const facts = ["size", "shoe_size", "department", "material", "color", "scent", "style"]
     .filter((field) => product.attributes[field]?.value != null)
@@ -46,13 +57,23 @@ export function ProductCard({
       <div className={`commerce-product-image${image?.endsWith(".webp") ? " has-photo" : ""}`}>
         {image && !failed ? (
           <img
-            src={image}
+            src={thumbnail ? `${thumbnail}._AC_SX384_.jpg` : image}
+            srcSet={
+              thumbnail
+                ? `${thumbnail}._AC_SX384_.jpg 384w, ${thumbnail}._AC_SX640_.jpg 640w`
+                : undefined
+            }
+            sizes={
+              thumbnail ? "(max-width: 800px) 45vw, (max-width: 1099px) 30vw, 20vw" : undefined
+            }
             alt={product.title}
             width={640}
             height={640}
-            loading="lazy"
+            loading={priority || details ? "eager" : "lazy"}
+            fetchPriority={priority ? "high" : undefined}
+            decoding="async"
             referrerPolicy="no-referrer"
-            onError={() => setFailed(true)}
+            onError={() => (thumbnail ? setUseOriginal(true) : setFailed(true))}
           />
         ) : (
           <div className="commerce-image-fallback">
@@ -70,15 +91,29 @@ export function ProductCard({
             <Heart size={18} fill={saved ? "currentColor" : "none"} />
           </button>
         )}
-        <span className="commerce-product-number">Option {product.display_position ?? 1}</span>
+        {!catalog && (
+          <span className="commerce-product-number">Option {product.display_position ?? 1}</span>
+        )}
         {sample && <span className="commerce-image-label">Sample product</span>}
       </div>
       <div className="commerce-product-body">
         {product.brand?.value?.trim() && <p className="commerce-brand">{product.brand.value}</p>}
-        <h3 title={showFacts ? product.title : undefined}>{product.title}</h3>
+        <h3 title={showFacts || catalog ? product.title : undefined}>
+          {catalog && onDetails ? (
+            <button
+              className="store-product-title"
+              onClick={onDetails}
+              aria-label={`View ${product.title}`}
+            >
+              {product.title}
+            </button>
+          ) : (
+            product.title
+          )}
+        </h3>
         <div className="commerce-price">
           {productPrice(product)}
-          <span>{sample ? "Sample price · USD" : "Historical price"}</span>
+          {!catalog && <span>{sample ? "Sample price · USD" : "Historical price"}</span>}
         </div>
         {!details && facts.length > 0 && (
           <dl className="product-facts">
@@ -134,7 +169,7 @@ export function ProductCard({
             <MessageSquare size={14} /> Ask about this
           </button>
         )}
-        {(onDetails || onSimilar) && (
+        {((!catalog && onDetails) || onSimilar) && (
           <button
             className="commerce-card-action"
             onClick={onSimilar ?? onDetails}

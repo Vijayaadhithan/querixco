@@ -4,17 +4,20 @@ import { LayoutGrid } from "lucide-react";
 import { usePortalUser } from "@/features/commerce/portal-context";
 import { latestGroups, type Commerce, type Group, type Product } from "@/features/commerce/model";
 import { STOREFRONTS, isStorefront } from "@/features/commerce/storefronts";
+import { COLLECTION_PAGE_SIZE } from "@/features/commerce/collections";
 import { Comparison, ComparePicker, ProductOptions } from "./ProductComparison";
 
 function MoreResults({
   group,
   disabled,
   sample,
+  fixedBatch,
   onSend,
 }: {
   group: Group;
   disabled: boolean;
   sample: boolean;
+  fixedBatch: boolean;
   onSend: (message: string) => void;
 }) {
   const suggested = group.search?.page_size;
@@ -29,6 +32,18 @@ function MoreResults({
         onClick={() => onSend(`More options for task ${group.task_id}`)}
       >
         More options
+      </button>
+    );
+  if (fixedBatch)
+    return (
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() =>
+          onSend(`Show me ${COLLECTION_PAGE_SIZE} more options for task ${group.task_id}`)
+        }
+      >
+        Show more products
       </button>
     );
   return (
@@ -183,7 +198,13 @@ export function AssistantResponse({
             {group.action === "compare" && (
               <ComparePicker products={choices} group={group} disabled={disabled} onSend={onSend} />
             )}
-            <MoreResults group={group} sample={sample} disabled={disabled} onSend={onSend} />
+            <MoreResults
+              group={group}
+              sample={sample}
+              fixedBatch={placement === "results" && Boolean(portalUser)}
+              disabled={disabled}
+              onSend={onSend}
+            />
             <button
               type="button"
               disabled={disabled}

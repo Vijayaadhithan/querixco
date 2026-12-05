@@ -46,7 +46,7 @@ it.each(["clothing", "beauty", "footwear", "fashion"] as const)(
     );
     expect(element.querySelectorAll(".store-product-grid .commerce-product")).toHaveLength(3);
     await act(async () =>
-      element.querySelector<HTMLButtonElement>(".commerce-card-action")!.click(),
+      element.querySelector<HTMLButtonElement>(".store-product-title")!.click(),
     );
     expect(element.querySelector("dialog")?.textContent).toContain("A closer look");
     expect(send).not.toHaveBeenCalled();
@@ -78,6 +78,53 @@ it("shows a recoverable browse error, then renders the retry without inventing p
   expect(element.querySelectorAll(".commerce-product")).toHaveLength(0);
   await act(async () => element.querySelector<HTMLButtonElement>('[role="alert"] button')!.click());
   expect(element.querySelectorAll(".commerce-product")).toHaveLength(1);
+});
+
+it("pages five products at a time and starts over when a shopper selects a price", async () => {
+  const first = Array.from({ length: 5 }, (_, index) => ({
+    ...SAMPLE_PRODUCTS[0],
+    product_id: `id-${index}`,
+  }));
+  const next = SAMPLE_PRODUCTS[1];
+  const fetch = vi.fn().mockImplementation((url: string) => {
+    const params = new URL(url, "https://example.com").searchParams;
+    return Promise.resolve(
+      Response.json(
+        params.has("cursor")
+          ? { products: [next], next_cursor: null }
+          : { products: first, next_cursor: "page-two" },
+      ),
+    );
+  });
+  vi.stubGlobal("fetch", fetch);
+  await act(async () =>
+    root.render(
+      <CatalogBrowse
+        storefront="beauty"
+        onAssistant={vi.fn()}
+        onSearch={vi.fn()}
+        disabled={false}
+      />,
+    ),
+  );
+  expect(element.querySelectorAll(".commerce-product")).toHaveLength(5);
+  const pagination = () => element.querySelectorAll<HTMLButtonElement>(".store-pagination button");
+  await act(async () => pagination()[1].click());
+  expect(element.querySelectorAll(".commerce-product")).toHaveLength(1);
+  expect(element.querySelector(".store-catalog-status")?.textContent).toContain("6–6");
+  expect(pagination()[1].disabled).toBe(true);
+  await act(async () => pagination()[0].click());
+  expect(element.querySelectorAll(".commerce-product")).toHaveLength(5);
+  await act(async () => pagination()[1].click());
+  await act(async () => {
+    const select = element.querySelector("select")!;
+    select.value = "25";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(fetch.mock.lastCall?.[0]).toBe(
+    "/api/commerce/browse?collection=0&max_price=25&storefront=beauty",
+  );
+  expect(element.querySelector(".store-pagination span")?.textContent).toBe("Page 1");
 });
 it("discards a slow response after changing collections", async () => {
   let resolve!: (value: unknown) => void;

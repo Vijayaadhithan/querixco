@@ -145,6 +145,7 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
   const [workspaceView, setWorkspaceView] = useState<"chat" | "results">(
     storefront ? "results" : "chat",
   );
+  const [catalogView, setCatalogView] = useState(Boolean(portalUser));
   const [closedInspectionId, setClosedInspectionId] = useState<string | number | null>(null);
   const [awayFromBottom, setAwayFromBottom] = useState(false);
   const inFlight = useRef<Pending | null>(null);
@@ -193,10 +194,12 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
             (task) => task.id === resultBatch.preferences.active_task_id,
           )?.query;
   const resultCount = resultBatch?.products.length ?? 0;
+  const showCatalog = catalogView || (!resultBatch && !inspection);
   const replyNeedsAttention =
     lastResponse && !lastResponse.commerce?.products.length && workspaceView === "results";
 
   function openResults() {
+    setCatalogView(false);
     setWorkspaceView("results");
     requestAnimationFrame(() => resultsHeading.current?.focus({ preventScroll: true }));
   }
@@ -204,6 +207,9 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
   function returnToChat() {
     setWorkspaceView("chat");
     requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
+  }
+  function closeAssistant() {
+    setWorkspaceView("results");
   }
   // Preserve the displayed choices for each turn, including restored conversations.
   const choicesByTask = new Map<number, Group>();
@@ -283,13 +289,16 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
           setMode("sample");
           setState(storedSample());
         } else {
-          const [restored, summary] = await Promise.all([
-            connectLive(storefront),
-            loadCatalog(storefront),
-          ]);
+          void loadCatalog(storefront)
+            .then((summary) => {
+              if (!disposed) setCatalog(summary);
+            })
+            .catch(() => {
+              // The overview count is optional to both browsing and the assistant.
+            });
+          const restored = await connectLive(storefront);
           if (disposed) return;
           setState(restored);
-          setCatalog(summary);
           setPending(restorePending(restored.sessionId, pendingKey));
         }
       } catch (cause) {
@@ -641,6 +650,7 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
     setError("");
     try {
       await openLive(id, storefront);
+      setCatalogView(false);
       savePending(null);
       resetChatView();
       setState(EMPTY_CONVERSATION);
@@ -710,10 +720,11 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
             }
             disabled={composerDisabled}
             onSearch={(text) => {
+              setCatalogView(false);
               returnToChat();
               void send(text);
             }}
-            onAssistant={() => (workspaceView === "chat" ? openResults() : returnToChat())}
+            onAssistant={workspaceView === "chat" ? closeAssistant : returnToChat}
             onSaved={() => setShowSaved(true)}
           />
         ) : (
@@ -930,7 +941,7 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
                 id={section ? "shop-chat" : undefined}
                 onKeyDown={(event) => {
                   if (section && event.key === "Escape") {
-                    openResults();
+                    closeAssistant();
                   }
                 }}
               >
@@ -940,7 +951,7 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
                       <strong>Your shopping assistant</strong>
                       <span>A little help finding the right thing.</span>
                     </div>
-                    <button aria-label="Close shopping assistant" onClick={openResults}>
+                    <button aria-label="Close shopping assistant" onClick={closeAssistant}>
                       <X size={19} />
                     </button>
                   </div>
@@ -1285,6 +1296,15 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
                       </h2>
                       {resultHeading && !inspection && <p>{resultHeading}</p>}
                     </div>
+                    {portalUser && !showCatalog && (
+                      <button
+                        type="button"
+                        className="shop-return-chat"
+                        onClick={() => setCatalogView(true)}
+                      >
+                        Browse collections
+                      </button>
+                    )}
                     {busy && pending && !openingId && (
                       <span className="shop-results-status" role="status">
                         <LoaderCircle size={14} className="commerce-spin" />
@@ -1297,17 +1317,20 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
                       </button>
                     )}
                   </div>
-                  {busy && pending && resultBatch && !provisionalBatch && (
+                  {!catalogView && busy && pending && resultBatch && !provisionalBatch && (
                     <p className="shop-update-note" role="status">
                       Showing your previous results while we find your next matches.
                     </p>
                   )}
-                  {!busy && resultCount > 0 && lastResponse?.commerce?.action === "clarify" && (
-                    <p className="shop-update-note">
-                      These are your previous results. Check the reply in chat before choosing.
-                    </p>
-                  )}
-                  {mode === "live" && tasks.length > 0 && (
+                  {!catalogView &&
+                    !busy &&
+                    resultCount > 0 &&
+                    lastResponse?.commerce?.action === "clarify" && (
+                      <p className="shop-update-note">
+                        These are your previous results. Check the reply in chat before choosing.
+                      </p>
+                    )}
+                  {!catalogView && mode === "live" && tasks.length > 0 && (
                     <ShoppingFilters
                       key={`${state.sessionId}:${state.preferences.active_task_id}:${lastResponse?.id}`}
                       current={state.preferences}
@@ -1319,8 +1342,11 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
                     />
                   )}
                   <div className="shop-results-body">
-                    <div className="shop-results-scroll" hidden={Boolean(inspection || openingId)}>
-                      {resultBatch ? (
+                    <div
+                      className="shop-results-scroll"
+                      hidden={Boolean((!showCatalog && inspection) || openingId)}
+                    >
+                      {!showCatalog && resultBatch ? (
                         <AssistantResponse
                           content={provisionalBatch ? "" : (lastBatch?.content ?? "")}
                           commerce={resultBatch}
@@ -1330,12 +1356,16 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
                           disabled={busy || Boolean(pending)}
                           onSend={(text) => void send(text)}
                         />
-                      ) : initialized && state.sessionId ? (
+                      ) : showCatalog && (portalUser || (initialized && state.sessionId)) ? (
                         <CatalogBrowse
                           onAssistant={returnToChat}
+                          onResults={
+                            catalogView && (resultBatch || inspection) ? openResults : undefined
+                          }
                           storefront={storefront!}
-                          disabled={busy || Boolean(pending)}
+                          disabled={composerDisabled || Boolean(pending)}
                           onSearch={(text) => {
+                            setCatalogView(false);
                             returnToChat();
                             void send(text);
                           }}
@@ -1353,7 +1383,7 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
                         </div>
                       )}
                     </div>
-                    {inspection && !openingId && (
+                    {!showCatalog && inspection && !openingId && (
                       <div className="shop-results-scroll shop-inspection" key={inspection.id}>
                         <button
                           type="button"

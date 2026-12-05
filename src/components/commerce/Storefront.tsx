@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Heart, Search, Sparkles, X, ShoppingBag } from "lucide-react";
+import { ChevronLeft, ChevronRight, Heart, Search, Sparkles, X } from "lucide-react";
 import { Brand } from "@/components/marketing/Brand";
 import { STOREFRONTS, type StorefrontID, commerceURL } from "@/features/commerce/storefronts";
-import { COLLECTIONS } from "@/features/commerce/collections";
+import { COLLECTION_PAGE_SIZE, COLLECTIONS } from "@/features/commerce/collections";
 import type { Product } from "@/features/commerce/model";
 import { ProductCard } from "./ProductCard";
 import { Comparison } from "./ProductComparison";
@@ -112,41 +112,58 @@ export function CatalogBrowse({
   storefront,
   onSearch,
   onAssistant,
+  onResults,
   disabled,
 }: {
   storefront: StorefrontID;
   onSearch: (text: string) => void;
   onAssistant: () => void;
+  onResults?: () => void;
   disabled: boolean;
 }) {
-  const collection = COLLECTIONS[storefront];
+  const collections = COLLECTIONS[storefront].items;
   const [selected, setSelected] = useState(0);
+  const [price, setPrice] = useState("");
+  const [cursors, setCursors] = useState<string[]>([""]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [catalogChanged, setCatalogChanged] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [detail, setDetail] = useState<Product | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
   const [comparing, setComparing] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
+  const gridHeading = useRef<HTMLHeadingElement>(null);
+  const page = cursors.length;
+  const cursor = cursors.at(-1)!;
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
       setLoading(true);
       setError("");
+      setCatalogChanged(false);
       setProducts([]);
+      setNextCursor(null);
       setChosen([]);
       setComparing(false);
       setDetail(null);
       try {
-        const response = await fetch(commerceURL(`browse?collection=${selected}`, storefront), {
+        const params = new URLSearchParams({ collection: String(selected) });
+        if (cursor) params.set("cursor", cursor);
+        if (price) params.set("max_price", price);
+        const response = await fetch(commerceURL(`browse?${params}`, storefront), {
           credentials: "same-origin",
           signal: controller.signal,
         });
         const data = await response.json();
+        if (controller.signal.aborted) return;
+        if (response.status === 409) setCatalogChanged(true);
         if (!response.ok) throw new Error(data.error || "We couldn’t load this collection.");
         if (!Array.isArray(data.products)) throw new Error("We couldn’t load this collection.");
-        if (!controller.signal.aborted) setProducts(data.products);
+        setProducts(data.products.slice(0, COLLECTION_PAGE_SIZE));
+        setNextCursor(data.next_cursor ?? null);
       } catch (e) {
         if (!controller.signal.aborted)
           setError(e instanceof Error ? e.message : "We couldn’t load this collection.");
@@ -156,7 +173,11 @@ export function CatalogBrowse({
     }
     void load();
     return () => controller.abort();
-  }, [storefront, selected, attempt]);
+  }, [storefront, selected, price, cursor, attempt]);
+  function turnPage(next: string[]) {
+    setCursors(next);
+    gridHeading.current?.focus();
+  }
   function close() {
     setDetail(null);
     setComparing(false);
@@ -164,68 +185,72 @@ export function CatalogBrowse({
   }
   return (
     <div className="store-browse">
-      <section className={`store-hero store-hero-${storefront}`}>
+      <div className="store-department-heading">
+        <h1>{STOREFRONTS[storefront].label}</h1>
         <div>
-          <span className="store-eyebrow">
-            THE {storefront === "fashion" ? "ACCESSORIES" : storefront.toUpperCase()} EDIT
-          </span>
-          <h1>{collection.title}</h1>
-          <p>{collection.description}</p>
-          <button onClick={onAssistant} disabled={disabled}>
-            <Sparkles size={16} /> Help me find my match
+          {onResults && <button onClick={onResults}>Assistant results</button>}
+          <button onClick={onAssistant}>
+            <Sparkles size={16} /> Ask the assistant
           </button>
         </div>
-        {collection.image ? (
-          <img src={collection.image} alt="" className="store-hero-image" />
-        ) : products[0]?.image_urls?.[0]?.startsWith("https://") ? (
-          <img
-            key={products[0].product_id}
-            src={products[0].image_urls[0]}
-            referrerPolicy="no-referrer"
-            alt=""
-            className="store-hero-image"
-            onError={(e) => {
-              e.currentTarget.style.visibility = "hidden";
+      </div>
+      <div className="store-collection-toolbar">
+        <div className="store-collection-tabs" role="group" aria-label="Collections">
+          {collections.map((label, index) => (
+            <button
+              key={label}
+              aria-pressed={selected === index}
+              onClick={() => {
+                if (selected === index) return;
+                setSelected(index);
+                setCursors([""]);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <label className="store-price-filter">
+          Price
+          <select
+            value={price}
+            onChange={(event) => {
+              setPrice(event.target.value);
+              setCursors([""]);
             }}
-          />
-        ) : (
-          <ShoppingBag className="store-hero-symbol" aria-hidden="true" />
-        )}
-      </section>
-      <div className="store-collection-heading">
-        <div>
-          <span className="store-eyebrow">EXPLORE THE COLLECTION</span>
-          <h2>A place to start</h2>
-        </div>
-        <p>Browse first. Make it personal as you go.</p>
-      </div>
-      <div className="store-collection-tabs" role="group" aria-label="Collections">
-        {collection.items.map((item, index) => (
-          <button
-            key={item.label}
-            aria-pressed={selected === index}
-            onClick={() => setSelected(index)}
           >
-            {item.label}
-          </button>
-        ))}
+            <option value="">Any price</option>
+            {[25, 50, 100, 200].map((amount) => (
+              <option key={amount} value={amount}>
+                ${amount} or less
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
-      <div aria-live="polite" className="store-catalog-status">
-        {loading
-          ? "Loading the collection…"
-          : error
-            ? ""
-            : `${products.length} options to explore · Historical prices`}
+      <div className="store-collection-heading">
+        <h2 tabIndex={-1} ref={gridHeading}>
+          {collections[selected]}
+        </h2>
+        <span className="store-catalog-status" role="status">
+          {loading
+            ? "Loading products…"
+            : !error && products.length > 0
+              ? `Showing ${(page - 1) * COLLECTION_PAGE_SIZE + 1}–${(page - 1) * COLLECTION_PAGE_SIZE + products.length} · Historical prices in USD`
+              : ""}
+        </span>
       </div>
       {error ? (
         <div className="store-empty" role="alert">
           <h3>The collection couldn’t load</h3>
           <p>{error}</p>
-          <button onClick={() => setAttempt((x) => x + 1)}>Try again</button>
+          <button onClick={() => (catalogChanged ? turnPage([""]) : setAttempt((x) => x + 1))}>
+            {catalogChanged ? "Back to first page" : "Try again"}
+          </button>
         </div>
       ) : loading ? (
         <div className="store-product-grid" aria-label="Loading products" aria-busy="true">
-          {Array.from({ length: 8 }, (_, i) => (
+          {Array.from({ length: COLLECTION_PAGE_SIZE }, (_, i) => (
             <div className="store-skeleton" key={i}>
               <div />
               <span />
@@ -235,10 +260,12 @@ export function CatalogBrowse({
         </div>
       ) : products.length ? (
         <div className="store-product-grid">
-          {products.map((product) => (
+          {products.map((product, index) => (
             <ProductCard
               key={product.product_id}
               product={product}
+              catalog
+              priority={index === 0}
               onDetails={() => {
                 opener.current = document.activeElement as HTMLElement;
                 setDetail(product);
@@ -258,9 +285,32 @@ export function CatalogBrowse({
         </div>
       ) : (
         <div className="store-empty">
-          <h3>No products in this collection right now</h3>
-          <p>Try another collection or describe what you’re looking for above.</p>
+          <h3>{price ? "No products at this price" : "No products in this collection"}</h3>
+          {price && (
+            <button
+              onClick={() => {
+                setPrice("");
+                setCursors([""]);
+              }}
+            >
+              Clear price filter
+            </button>
+          )}
         </div>
+      )}
+      {(page > 1 || nextCursor) && !catalogChanged && (
+        <nav aria-label="Collection pages" className="store-pagination">
+          <button disabled={loading || page === 1} onClick={() => turnPage(cursors.slice(0, -1))}>
+            <ChevronLeft size={16} aria-hidden="true" /> Previous
+          </button>
+          <span>Page {page}</span>
+          <button
+            disabled={loading || !nextCursor}
+            onClick={() => nextCursor && turnPage([...cursors, nextCursor])}
+          >
+            Next <ChevronRight size={16} aria-hidden="true" />
+          </button>
+        </nav>
       )}
       {chosen.length > 0 && (
         <div className="product-compare-tray">
