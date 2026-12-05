@@ -208,6 +208,7 @@ export function CatalogBrowse({
   const DepartmentHeading = homeDepartments ? "h2" : "h1";
   const [selected, setSelected] = useState(0);
   const [price, setPrice] = useState("");
+  const [inStock, setInStock] = useState(false);
   const [cursors, setCursors] = useState<string[]>([""]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
@@ -240,6 +241,7 @@ export function CatalogBrowse({
         });
         if (cursor) params.set("cursor", cursor);
         if (price) params.set("max_price", price);
+        if (inStock) params.set("in_stock", "true");
         const response = await fetch(commerceURL(`browse?${params}`, storefront), {
           credentials: "same-origin",
           signal: controller.signal,
@@ -260,7 +262,7 @@ export function CatalogBrowse({
     }
     void load();
     return () => controller.abort();
-  }, [storefront, selected, price, cursor, attempt]);
+  }, [storefront, selected, price, inStock, cursor, attempt]);
   function turnPage(next: string[]) {
     setCursors(next);
     gridHeading.current?.focus();
@@ -322,6 +324,17 @@ export function CatalogBrowse({
             ))}
           </select>
         </label>
+        <label className="store-stock-filter">
+          <input
+            type="checkbox"
+            checked={inStock}
+            onChange={(event) => {
+              setInStock(event.target.checked);
+              setCursors([""]);
+            }}
+          />
+          In stock only
+        </label>
       </div>
       <div className="store-collection-heading">
         <span className="sr-only" tabIndex={-1} ref={gridHeading}>
@@ -331,7 +344,7 @@ export function CatalogBrowse({
           {loading
             ? "Loading products…"
             : !error && products.length > 0
-              ? `Showing ${(page - 1) * COLLECTION_PAGE_SIZE + 1}–${(page - 1) * COLLECTION_PAGE_SIZE + products.length} · Historical prices in USD`
+              ? `Showing ${(page - 1) * COLLECTION_PAGE_SIZE + 1}–${(page - 1) * COLLECTION_PAGE_SIZE + products.length} · Historical prices in USD${products.some((product) => product.demo_inventory) ? " · Simulated inventory" : ""}`
               : ""}
         </span>
       </div>
@@ -380,7 +393,13 @@ export function CatalogBrowse({
         </div>
       ) : (
         <div className="store-empty">
-          <h3>{price ? "No products at this price" : "No products in this collection"}</h3>
+          <h3>
+            {inStock
+              ? "No in-stock products match these filters"
+              : price
+                ? "No products at this price"
+                : "No products in this collection"}
+          </h3>
           {price && (
             <button
               onClick={() => {
@@ -471,7 +490,7 @@ export function Shortlist({ onClose }: { onClose: () => void }) {
           </button>
         </div>
         <p className="store-shortlist-note">
-          Your finds for this visit. Historical prices; availability is not verified.
+          Your finds for this visit. Historical prices in USD · Simulated inventory where shown.
         </p>
         {shop?.saved.length ? (
           <div className="store-product-grid">

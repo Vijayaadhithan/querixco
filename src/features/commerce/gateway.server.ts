@@ -211,6 +211,7 @@ export async function handleCommerceRequest(request: Request, env: CommerceEnv):
         page_size: /^(?:5|12)$/,
         max_price: /^(?:[1-9][0-9]{0,3}|10000)$/,
         cursor: /^[0-9a-f]{64}\.amazon:[A-Z0-9]{10}$/,
+        in_stock: /^true$/,
       };
       for (const [field, pattern] of Object.entries(fields)) {
         const values = url.searchParams.getAll(field);
@@ -234,6 +235,9 @@ export async function handleCommerceRequest(request: Request, env: CommerceEnv):
             price: product.price,
             attributes: product.attributes,
             image_urls: product.image_urls?.slice(0, 1),
+            demo_inventory: product.demo_inventory,
+            description: product.description,
+            rating: product.rating,
             display_position: index + 1,
           })),
         next_cursor: data.next_cursor ?? null,

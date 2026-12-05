@@ -127,3 +127,55 @@ it("discards a slow response after changing collections", async () => {
   expect(element.querySelector(".commerce-product h3")?.textContent).toBe(SAMPLE_PRODUCTS[1].title);
   expect(fetch.mock.calls[0][1].signal.aborted).toBe(true);
 });
+
+it("opens demo variants and requests an in-stock collection from the first page", async () => {
+  const product = {
+    ...SAMPLE_PRODUCTS[0],
+    title: "Cotton tee",
+    description: "Cotton jersey with a crew neck.",
+    rating: { average: 4.5, count: 42 },
+    demo_inventory: {
+      source: "simulated_demo",
+      version: 1,
+      quantity: 7,
+      status: "in_stock",
+      variants: [
+        { sku: "m", options: { size: "M" }, quantity: 7, status: "in_stock" },
+        { sku: "l", options: { size: "L" }, quantity: 0, status: "sold_out" },
+      ],
+    },
+  };
+  const fetch = vi
+    .fn()
+    .mockImplementation(() =>
+      Promise.resolve(Response.json({ products: [product], next_cursor: "next-page" })),
+    );
+  vi.stubGlobal("fetch", fetch);
+  await act(async () =>
+    root.render(<CatalogBrowse storefront="clothing" onSearch={vi.fn()} disabled={false} />),
+  );
+  expect(element.querySelector(".product-stock")?.textContent).toBe("In stock");
+  await act(async () => element.querySelector<HTMLButtonElement>(".store-product-title")!.click());
+  const dialog = element.querySelector("dialog")!;
+  expect(dialog.textContent).toContain("7 available");
+  expect(dialog.textContent).toContain("42 historical ratings");
+  await act(async () => {
+    const select = dialog.querySelector("select")!;
+    select.value = "l";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(dialog.querySelector(".product-stock")?.textContent).toBe("Sold out");
+  await act(async () =>
+    dialog.querySelector<HTMLButtonElement>('[aria-label="Close product details"]')!.click(),
+  );
+  await act(async () =>
+    element.querySelectorAll<HTMLButtonElement>(".store-pagination button")[1].click(),
+  );
+  await act(async () =>
+    element.querySelector<HTMLInputElement>(".store-stock-filter input")!.click(),
+  );
+  expect(fetch.mock.lastCall?.[0]).toBe(
+    "/api/commerce/browse?collection=0&page_size=12&in_stock=true&storefront=clothing",
+  );
+  expect(element.querySelector(".store-pagination span")?.textContent).toBe("Page 1");
+});

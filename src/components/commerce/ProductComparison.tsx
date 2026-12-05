@@ -1,6 +1,12 @@
 import { ProductCard } from "./ProductCard";
 import { useState } from "react";
-import { attributeText, productPrice, type Product, type Group } from "@/features/commerce/model";
+import {
+  attributeText,
+  demoStockLabel,
+  productPrice,
+  type Product,
+  type Group,
+} from "@/features/commerce/model";
 
 export function Comparison({
   products,
@@ -14,6 +20,7 @@ export function Comparison({
   disabled: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const hasInventory = products.some((product) => product.demo_inventory);
   const fields = [...new Set(products.flatMap((p) => Object.keys(p.attributes)))];
   const values = (field: string) =>
     products.map((p) => attributeText(p.attributes[field]?.value).trim() || "Not specified");
@@ -95,11 +102,13 @@ export function Comparison({
               ))}
             </tr>
           ))}
-          {expanded && (
+          {(expanded || hasInventory) && (
             <tr>
-              <th>Current stock</th>
+              <th>{hasInventory ? "Demo inventory" : "Current stock"}</th>
               {products.map((product) => (
-                <td key={product.product_id}>Not verified</td>
+                <td key={product.product_id}>
+                  {product.demo_inventory ? demoStockLabel(product.demo_inventory) : "Not verified"}
+                </td>
               ))}
             </tr>
           )}

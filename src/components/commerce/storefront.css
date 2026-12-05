@@ -1195,3 +1195,55 @@
     transition: none;
   }
 }
+
+.store-stock-filter,
+.store-facets .store-stock-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--c-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.store-stock-filter input {
+  margin: 0;
+}
+.product-inventory {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+}
+.product-inventory label {
+  display: grid;
+  flex-basis: 100%;
+  gap: 4px;
+  font-size: 12px;
+}
+.product-inventory select {
+  padding: 6px 8px;
+  color: var(--c-ink);
+  background: var(--c-paper);
+  border: 1px solid var(--c-line);
+  border-radius: 4px;
+}
+.product-inventory small,
+.product-rating {
+  color: var(--c-muted);
+  font-size: 12px;
+}
+.product-stock {
+  color: #276047;
+  font-size: 11px;
+  font-weight: 600;
+}
+.product-stock[data-status="low_stock"] {
+  color: #8a4f12;
+}
+.product-stock[data-status="sold_out"] {
+  color: var(--c-muted);
+}
+.product-description {
+  font-size: 13px;
+  line-height: 1.5;
+}

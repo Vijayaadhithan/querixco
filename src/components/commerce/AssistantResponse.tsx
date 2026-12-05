@@ -96,6 +96,9 @@ export function AssistantResponse({
   const groups = commerce
     ? latestGroups([{ id: "response", role: "assistant", content, commerce }])
     : [];
+  const hasInventory = groups.some((group) =>
+    group.products.some((product) => product.demo_inventory),
+  );
   if (commerce?.handoff?.targets.length)
     return (
       <div className="chat-response-content">
@@ -205,7 +208,10 @@ export function AssistantResponse({
               ? "Here are the details from the listing."
               : (group.reply || content).split(/\n\s*1\./)[0];
         const notice = storefrontResults
-          ? intro.replace(/\s*Prices are historical USD[.;] Stock is unverified\.?/gi, "")
+          ? intro.replace(
+              /\s*Prices are historical USD[.;] (?:Stock is unverified|Inventory is simulated)\.?/gi,
+              "",
+            )
           : intro;
         return (
           <section
@@ -279,9 +285,11 @@ export function AssistantResponse({
       <p className="chat-evidence-note">
         {sample
           ? "Fictional sample products and prices."
-          : storefrontResults
-            ? "Stock and suitability are unverified."
-            : "Historical USD prices · Listing claims, not verified suitability or current stock."}
+          : hasInventory
+            ? "Historical prices in USD · Simulated inventory"
+            : storefrontResults
+              ? "Stock and suitability are unverified."
+              : "Historical USD prices · Listing claims, not verified suitability or current stock."}
       </p>
     </div>
   );

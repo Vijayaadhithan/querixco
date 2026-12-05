@@ -1,7 +1,21 @@
 import { useState } from "react";
 import { useShop } from "./ShopContext";
 import { Heart, Check, ImageOff, MessageSquare } from "lucide-react";
-import { attributeText, productPrice, type Product } from "@/features/commerce/model";
+import {
+  attributeText,
+  demoStockLabel,
+  productPrice,
+  type DemoVariant,
+  type Product,
+} from "@/features/commerce/model";
+
+function variantLabel(variant: DemoVariant) {
+  return (
+    Object.entries(variant.options)
+      .map(([field, value]) => `${field[0].toUpperCase()}${field.slice(1)} ${value}`)
+      .join(" · ") || "Standard"
+  );
+}
 export function ProductCard({
   product,
   sample = false,
@@ -33,6 +47,14 @@ export function ProductCard({
   const saved = shop?.saved.some((p) => p.product_id === product.product_id);
   const [failed, setFailed] = useState(false);
   const [useOriginal, setUseOriginal] = useState(false);
+  const [selectedSku, setSelectedSku] = useState("");
+  const inventory = product.demo_inventory;
+  const variants = inventory?.variants ?? [];
+  const variant =
+    variants.find((item) => item.sku === selectedSku) ??
+    variants.find((item) => item.quantity > 0) ??
+    variants[0];
+  const stock = details ? (variant ?? inventory) : inventory;
   const candidate = product.image_urls?.[0];
   const image =
     candidate &&
@@ -172,6 +194,35 @@ export function ProductCard({
           {productPrice(product)}
           {!catalog && <span>{sample ? "Sample price · USD" : "Historical price"}</span>}
         </div>
+        {stock && (
+          <div className="product-inventory">
+            {details && variants.length > 1 && (
+              <label>
+                Variant
+                <select
+                  value={variant?.sku ?? ""}
+                  onChange={(event) => setSelectedSku(event.target.value)}
+                >
+                  {variants.map((item) => (
+                    <option key={item.sku} value={item.sku}>
+                      {variantLabel(item)}
+                      {item.quantity === 0 ? " · Sold out" : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <span
+              className="product-stock"
+              data-status={stock.status}
+              aria-live={details ? "polite" : undefined}
+            >
+              {demoStockLabel(stock)}
+              {details && stock.quantity > 0 && ` · ${stock.quantity} available`}
+            </span>
+            {details && <small>Simulated inventory</small>}
+          </div>
+        )}
         {!details && facts.length > 0 && (
           <dl className="product-facts">
             {facts.map((field) => (
@@ -193,20 +244,49 @@ export function ProductCard({
             </p>
           ))}
         </div>
+        {details &&
+          product.rating?.average != null &&
+          product.rating.count != null &&
+          product.rating.count > 0 && (
+            <p className="product-rating">
+              {Number(product.rating.average).toFixed(1)} / 5 ·{" "}
+              {product.rating.count.toLocaleString("en-US")} historical ratings
+            </p>
+          )}
+        {details && product.description && (
+          <p className="product-description">{product.description}</p>
+        )}
         {details && (
           <dl className="commerce-attributes">
             {Object.entries(product.attributes)
-              .filter(([, claim]) => claim !== null)
+              .filter(
+                ([name, claim]) =>
+                  claim !== null &&
+                  !(
+                    inventory &&
+                    (name in (variant?.options ?? {}) ||
+                      name === "size_options" ||
+                      name === "color_options")
+                  ),
+              )
               .map(([name, claim]) => (
                 <div key={name}>
                   <dt>{name.replaceAll("_", " ")}</dt>
                   <dd>{attributeText(claim!.value)}</dd>
                 </div>
               ))}
-            <div>
-              <dt>Availability</dt>
-              <dd>Not verified</dd>
-            </div>
+            {Object.entries(variant?.options ?? {}).map(([name, value]) => (
+              <div key={name}>
+                <dt>{name}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+            {!inventory && (
+              <div>
+                <dt>Availability</dt>
+                <dd>Not verified</dd>
+              </div>
+            )}
           </dl>
         )}
         {catalog ? <div className="store-card-actions">{actions}</div> : actions}

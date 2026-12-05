@@ -11,6 +11,7 @@ const fields = [
   "material",
   "style",
   "scent",
+  "volume",
 ] as const;
 type Field = (typeof fields)[number];
 function valueOf(task: Task, field: Field): string {
@@ -187,7 +188,7 @@ export function ShoppingFilters({
   );
 }
 
-const listingFields = ["size", "color", "material", "style", "scent"] as const;
+const listingFields = ["size", "color", "material", "style", "scent", "volume"] as const;
 type ListingField = (typeof listingFields)[number];
 
 function getFacetOptions(messages: Message[], task: Task, field: ListingField) {
@@ -206,7 +207,8 @@ function getFacetOptions(messages: Message[], task: Task, field: ListingField) {
       continue;
     if (
       String(source.filters.min_price ?? "") !== String(task.filters.min_price ?? "") ||
-      String(source.filters.max_price ?? "") !== String(task.filters.max_price ?? "")
+      String(source.filters.max_price ?? "") !== String(task.filters.max_price ?? "") ||
+      Boolean(source.filters.demo_in_stock) !== Boolean(task.filters.demo_in_stock)
     )
       continue;
     const sourceFields = source.filters.attributes ?? {};
@@ -220,15 +222,33 @@ function getFacetOptions(messages: Message[], task: Task, field: ListingField) {
     );
     if (!group?.products.length) continue;
     for (const product of group.products) {
-      const value = product.attributes[field]?.value;
-      if (
-        typeof value !== "string" ||
-        !value.trim() ||
-        value.length > 120 ||
-        /[\r\n\0]/.test(value)
-      )
-        continue;
-      options.set(value.toLowerCase(), value);
+      const variants = product.demo_inventory?.variants;
+      const values =
+        variants && (field === "size" || field === "color" || field === "volume")
+          ? variants
+              .filter(
+                (variant) =>
+                  (!task.filters.demo_in_stock || variant.quantity > 0) &&
+                  (["size", "color", "volume"] as const).every(
+                    (axis) =>
+                      axis === field ||
+                      currentFields[axis] == null ||
+                      String(currentFields[axis]).toLowerCase() ===
+                        variant.options[axis]?.toLowerCase(),
+                  ),
+              )
+              .map((variant) => variant.options[field])
+          : [product.attributes[field]?.value];
+      for (const value of values) {
+        if (
+          typeof value === "string" &&
+          value.trim() &&
+          value.length <= 120 &&
+          !/[\r\n\0]/.test(value)
+        ) {
+          options.set(value.toLowerCase(), value);
+        }
+      }
     }
     if (!sourceFields[field]) break;
   }
@@ -263,7 +283,16 @@ export function ShoppingFacets({
     current.tasks.find((item) => item.id === current.active_task_id) ??
     current.tasks[0];
   if (!task) return null;
-  const applied = fields.filter((field) => valueOf(task, field)).length;
+  const inStock = Boolean(task.filters.demo_in_stock);
+  const hasInventory = messages.some(
+    (message) =>
+      !message.superseded &&
+      latestGroups([message]).some(
+        (group) =>
+          group.task_id === task.id && group.products.some((product) => product.demo_inventory),
+      ),
+  );
+  const applied = fields.filter((field) => valueOf(task, field)).length + Number(inStock);
   return (
     <aside className="store-facets" aria-label="Filter search results" data-expanded={expanded}>
       <h3>Filters</h3>
@@ -325,6 +354,21 @@ export function ShoppingFacets({
             </label>
           );
         })}
+        {(hasInventory || inStock) && (
+          <label className="store-stock-filter">
+            <input
+              type="checkbox"
+              checked={inStock}
+              disabled={disabled}
+              onChange={(event) =>
+                onSend(
+                  `For task ${task.id}, ${event.target.checked ? "set availability to in stock" : "remove availability"}`,
+                )
+              }
+            />
+            In stock only
+          </label>
+        )}
         {listingFields.map((field) => {
           const options = getFacetOptions(messages, task, field);
           if (!options.length) return null;

@@ -1,9 +1,32 @@
+type StockStatus = "in_stock" | "low_stock" | "sold_out";
+export type DemoVariant = {
+  sku: string;
+  options: Record<string, string>;
+  quantity: number;
+  status: StockStatus;
+};
+type DemoInventory = {
+  source: "simulated_demo";
+  version: number;
+  quantity: number;
+  status: StockStatus;
+  variants: DemoVariant[];
+};
+
+export function demoStockLabel(stock: { status: StockStatus }) {
+  if (stock.status === "sold_out") return "Sold out";
+  return stock.status === "low_stock" ? "Low stock" : "In stock";
+}
+
 export type Product = {
   product_id: string;
   title: string;
   brand?: { value: string } | null;
   price: { amount: string | null; currency: string };
   image_urls?: string[];
+  demo_inventory?: DemoInventory | null;
+  description?: string | null;
+  rating?: { average: number | null; count: number | null } | null;
   attributes: Record<string, { value: string | boolean | number | string[] } | null>;
   why_recommended?: string[];
   display_position?: number;
@@ -16,6 +39,7 @@ export type Task = {
   filters: {
     min_price?: string | number | null;
     max_price?: string | number | null;
+    demo_in_stock?: boolean | null;
     attributes?: Record<string, string | boolean>;
   };
 };
