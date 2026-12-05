@@ -270,10 +270,35 @@ it("loads account history automatically, groups dates and marks the restored cha
   expect(element.querySelector('[aria-label="Older"]')).not.toBeNull();
   expect(element.querySelector('a[href="/beauty"]')).toBeNull();
   expect(element.querySelector('a[href="/footwear"]')).not.toBeNull();
+  const departments = element.querySelector('[aria-label="History by department"]')!;
+  expect(departments.querySelector("[aria-current=page]")?.textContent).toBe("Clothing");
+  expect(departments.querySelector('a[href="/footwear?history=open"]')).not.toBeNull();
+  expect(departments.querySelector('a[href="/beauty?history=open"]')).toBeNull();
   await act(async () => button("Hide history").click());
   expect(element.querySelector(".chat-history-sidebar")).toBeNull();
   await act(async () => button("Show history").click());
   expect(button("Open chat: Cotton shirts")).toBeTruthy();
+});
+
+it("opens the selected department’s history from a history link", async () => {
+  const previous = window.location.href;
+  window.history.replaceState(null, "", "/footwear?history=open");
+  try {
+    vi.mocked(client.listLive).mockResolvedValue({
+      conversations: [{ ...savedChat("shoes", "Running shoes"), storefront_id: "footwear" }],
+    });
+    await act(async () =>
+      root.render(
+        <PortalContext.Provider value={{ ...testUser, storefronts: [...testUser.storefronts] }}>
+          <CommerceDemo storefront="footwear" />
+        </PortalContext.Provider>,
+      ),
+    );
+    expect(button("Open chat: Running shoes")).toBeTruthy();
+    expect(client.listLive).toHaveBeenCalledWith("footwear", 0);
+  } finally {
+    window.history.replaceState(null, "", previous);
+  }
 });
 
 it("shows history loading and errors locally, then retries without replacing the chat", async () => {
@@ -340,6 +365,7 @@ it("switches chats once, clears temporary UI and scrolls even for equal message 
   vi.mocked(client.connectLive).mockResolvedValueOnce(restoredChat("other"));
   await act(async () => opening.resolve({}));
   expect(element.querySelector(".chat-user-bubble")?.textContent).toBe("Message in other");
+  expect(element.querySelector(".shop-workspace")?.getAttribute("data-view")).toBe("chat");
   expect(button("Open chat: Chat other").getAttribute("aria-current")).toBe("true");
   expect(element.querySelector(".chat-context")).toBeNull();
   expect(vi.mocked(HTMLElement.prototype.scrollTo).mock.calls.length).toBeGreaterThan(scroll);

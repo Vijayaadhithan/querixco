@@ -122,7 +122,11 @@ export function CommerceDemo({
   homeDepartments?: StorefrontID[];
 } = {}) {
   const portalUser = usePortalUser();
-  const [showHistory, setShowHistory] = useState(false);
+  const [showHistory, setShowHistory] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("history") === "open",
+  );
   const [saved, setSaved] = useState<Product[]>([]);
   const [showSaved, setShowSaved] = useState(false);
   const [resultSort, setResultSort] = useState<ProductSort>("relevance");
@@ -673,6 +677,7 @@ export function CommerceDemo({
     if (!storefront || lock.current) return;
     if (id === state.conversationId) {
       if (window.matchMedia?.("(max-width: 899px)").matches) closeHistory();
+      returnToChat();
       return;
     }
     lock.current = true;
@@ -687,6 +692,7 @@ export function CommerceDemo({
       resetChatView();
       setState(EMPTY_CONVERSATION);
       setState(await connectLive(storefront));
+      returnToChat();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not open conversation");
     } finally {
@@ -773,6 +779,7 @@ export function CommerceDemo({
               portalUser && (
                 <button
                   ref={historyToggle}
+                  className="store-history-toggle"
                   type="button"
                   aria-label={showHistory ? "Hide history" : "Show history"}
                   aria-expanded={showHistory}
@@ -826,7 +833,8 @@ export function CommerceDemo({
               activeId={state.conversationId}
               openingId={openingId}
               disabled={busy}
-              category={section?.label ?? "Shopping"}
+              storefront={storefront}
+              departments={portalUser.storefronts}
               onOpen={(id) => void resume(id)}
               onDelete={(item) => {
                 setDeleteTarget(item);

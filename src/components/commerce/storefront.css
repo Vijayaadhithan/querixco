@@ -137,6 +137,12 @@
 .store-header-actions .commerce-account-menu > summary:hover {
   background: var(--c-tint);
 }
+.store-header-actions .store-history-toggle {
+  white-space: nowrap;
+}
+.store-header-actions .store-history-toggle[aria-expanded="true"] {
+  background: #e1eddf;
+}
 .store-header-actions .commerce-account-menu > div {
   background: var(--c-paper);
   border-radius: 7px;
@@ -196,6 +202,28 @@
 }
 .commerce-app.store-page .chat-history-heading {
   padding-block: 3px 10px;
+}
+.chat-history-departments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 0 4px 10px;
+  color: var(--c-muted);
+  font-size: 11px;
+}
+.chat-history-departments a,
+.chat-history-departments [aria-current="page"] {
+  padding: 5px 7px;
+  border: 1px solid var(--c-line);
+  border-radius: 4px;
+  color: var(--c-ink);
+}
+.chat-history-departments a:hover,
+.chat-history-departments [aria-current="page"] {
+  background: #e1eddf;
+}
+.chat-history-departments [aria-current="page"] {
+  font-weight: 650;
 }
 .commerce-app.store-page .chat-history-item {
   min-height: 34px;
@@ -1114,7 +1142,7 @@
   .store-header-actions {
     gap: 2px;
   }
-  .store-header-actions > button span,
+  .store-header-actions > button:not(.store-history-toggle) span,
   .store-header-actions summary span,
   .store-assistant-toggle span {
     display: none;

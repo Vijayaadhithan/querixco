@@ -8,6 +8,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { SavedConversation } from "@/features/commerce/client";
+import { STOREFRONTS, type StorefrontID } from "@/features/commerce/storefronts";
 
 function groupDate(value: string) {
   const date = new Date(value);
@@ -34,7 +35,8 @@ export function ConversationHistory({
   activeId,
   openingId,
   disabled,
-  category,
+  storefront,
+  departments,
   onOpen,
   onDelete,
   onClose,
@@ -49,7 +51,8 @@ export function ConversationHistory({
   activeId?: string;
   openingId: string | null;
   disabled: boolean;
-  category: string;
+  storefront: StorefrontID;
+  departments: readonly StorefrontID[];
   onOpen: (id: string) => void;
   onDelete: (item: SavedConversation) => void;
   onClose: () => void;
@@ -135,15 +138,29 @@ export function ConversationHistory({
   const content = (
     <>
       <div className="chat-history-heading">
-        <div>
-          <h2 id="chat-history-title">Your chats</h2>
-          <p>{category}</p>
-        </div>
+        <h2 id="chat-history-title">Chat history</h2>
         <button className="chat-icon-button" aria-label="Close history" onClick={onClose}>
           <PanelLeftClose size={18} />
         </button>
       </div>
 
+      {departments.length > 1 ? (
+        <nav className="chat-history-departments" aria-label="History by department">
+          {departments.map((id) =>
+            id === storefront ? (
+              <span key={id} aria-current="page">
+                {STOREFRONTS[id].label}
+              </span>
+            ) : (
+              <a key={id} href={`/${id}?history=open`}>
+                {STOREFRONTS[id].label}
+              </a>
+            ),
+          )}
+        </nav>
+      ) : (
+        <p className="chat-history-departments">{STOREFRONTS[storefront].label}</p>
+      )}
       <div className="chat-history-list" aria-busy={loading}>
         {items.length === 0 && loading && (
           <p className="chat-history-status" role="status">
@@ -153,8 +170,8 @@ export function ConversationHistory({
         {conversations.length === 0 && !loading && !error && (
           <div className="chat-history-empty">
             <MessageSquare size={24} />
-            <strong>A place for your finds</strong>
-            <p>Your conversations in {category.toLowerCase()} will appear here.</p>
+            <strong>No chats yet</strong>
+            <p>Conversations in {STOREFRONTS[storefront].label.toLowerCase()} will appear here.</p>
           </div>
         )}
         {[...groups].map(([label, conversations]) => (
