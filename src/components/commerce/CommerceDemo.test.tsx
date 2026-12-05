@@ -962,6 +962,27 @@ it("replaces old cards and inspections when a refined search has no matches", as
   );
 });
 
+it("shows real browse products on the home view and only the assigned department links", async () => {
+  await act(async () =>
+    root.render(
+      <PortalContext.Provider value={{ ...testUser, storefronts: ["clothing", "beauty"] }}>
+        <CommerceDemo storefront="clothing" homeDepartments={["clothing", "beauty"]} />
+      </PortalContext.Provider>,
+    ),
+  );
+  expect(element.querySelector(".store-hero h1")?.textContent).toBe("Shop everyday essentials");
+  expect(
+    [...element.querySelectorAll<HTMLAnchorElement>(".store-departments a")].map(
+      (link) => link.pathname,
+    ),
+  ).toEqual(["/clothing", "/beauty"]);
+  expect(element.querySelectorAll(".store-browse .commerce-product")).toHaveLength(4);
+  expect(element.querySelector(".store-navigation [aria-current=page]")?.getAttribute("href")).toBe(
+    "/demo/commerce",
+  );
+  expect(client.startLive).not.toHaveBeenCalled();
+});
+
 it("starts with browsing and collapsed history, then connects store search to the assistant", async () => {
   await renderPortal(false);
   expect(element.querySelector(".chat-history-sidebar")).toBeNull();
@@ -1000,7 +1021,7 @@ it("automatically displays every retrieved card and offers catalog filter values
   const products = Array.from({ length: 16 }, (_, index) => ({
     product_id: `amazon:B${String(index + 1).padStart(9, "0")}`,
     title: `Cotton shirt ${index + 1}`,
-    price: { amount: "19.99", currency: "USD" },
+    price: { amount: String(14 + index), currency: "USD" },
     attributes: {
       size: { value: index % 2 ? "M" : "S" },
       color: { value: index % 2 ? "Blue" : "White" },
@@ -1043,6 +1064,21 @@ it("automatically displays every retrieved card and offers catalog filter values
   expect([...dropdown("Size").options].map((option) => option.value)).toEqual(["", "M", "S"]);
   expect(dropdown("Maximum price").value).toBe("29.99");
   expect(dropdown("Scent")).toBeUndefined();
+  const filters = element.querySelector<HTMLButtonElement>(".store-filter-toggle")!;
+  expect(filters.getAttribute("aria-expanded")).toBe("false");
+  await act(async () => filters.click());
+  expect(filters.getAttribute("aria-expanded")).toBe("true");
+
+  const sort = element.querySelector<HTMLSelectElement>(".store-result-sort select")!;
+  await act(async () => {
+    sort.value = "price-desc";
+    sort.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(element.querySelector(".store-search-results .commerce-product h3")?.textContent).toBe(
+    "Cotton shirt 16",
+  );
+  expect(client.sendLive).toHaveBeenCalledTimes(1);
+
   await act(async () => {
     const color = dropdown("Color");
     color.value = "Blue";
@@ -1107,5 +1143,6 @@ it("keeps shortlist choices after a results update and allows removal", async ()
   await act(async () => button("Open shortlist, 1 items").click());
   expect(element.querySelector("dialog .commerce-product")).not.toBeNull();
   await act(async () => element.querySelector<HTMLButtonElement>("dialog .store-save")!.click());
-  expect(element.querySelector("dialog")?.textContent).toContain("Keep your favorites close");
+  expect(element.querySelector("dialog")?.textContent).toContain("No saved products yet");
+  expect(element.querySelector("dialog .commerce-product")).toBeNull();
 });

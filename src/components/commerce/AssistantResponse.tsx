@@ -3,7 +3,7 @@ import { useShop } from "./ShopContext";
 import { usePortalUser } from "@/features/commerce/portal-context";
 import { latestGroups, type Commerce, type Group, type Product } from "@/features/commerce/model";
 import { STOREFRONTS, isStorefront } from "@/features/commerce/storefronts";
-import { Comparison, ComparePicker, ProductOptions } from "./ProductComparison";
+import { Comparison, ComparePicker, ProductOptions, type ProductSort } from "./ProductComparison";
 
 function MoreResults({
   group,
@@ -76,6 +76,7 @@ export function AssistantResponse({
   actionable,
   previousGroups = [],
   placement = "inline",
+  sort = "relevance",
   disabled,
   onSend,
 }: {
@@ -85,6 +86,7 @@ export function AssistantResponse({
   actionable: boolean;
   previousGroups?: Group[];
   placement?: "inline" | "chat" | "results";
+  sort?: ProductSort;
   disabled: boolean;
   onSend: (message: string) => void;
 }) {
@@ -252,6 +254,7 @@ export function AssistantResponse({
                 group={group}
                 sample={sample}
                 storefrontResults={storefrontResults}
+                sort={sort}
                 disabled={disabled}
                 onAsk={
                   actionable && shop?.ask

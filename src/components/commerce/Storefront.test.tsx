@@ -32,14 +32,7 @@ it.each(["clothing", "beauty", "footwear", "fashion"] as const)(
     vi.stubGlobal("fetch", fetch);
     const send = vi.fn();
     await act(async () =>
-      root.render(
-        <CatalogBrowse
-          onAssistant={vi.fn()}
-          storefront={storefront}
-          disabled={false}
-          onSearch={send}
-        />,
-      ),
+      root.render(<CatalogBrowse storefront={storefront} disabled={false} onSearch={send} />),
     );
     expect(fetch.mock.calls[0][0]).toBe(
       `/api/commerce/browse?collection=0&page_size=12&storefront=${storefront}`,
@@ -65,14 +58,7 @@ it("shows a recoverable browse error, then renders the retry without inventing p
       }),
   );
   await act(async () =>
-    root.render(
-      <CatalogBrowse
-        onAssistant={vi.fn()}
-        storefront="beauty"
-        disabled={false}
-        onSearch={vi.fn()}
-      />,
-    ),
+    root.render(<CatalogBrowse storefront="beauty" disabled={false} onSearch={vi.fn()} />),
   );
   expect(element.querySelector('[role="alert"]')?.textContent).toContain("Catalog unavailable");
   expect(element.querySelectorAll(".commerce-product")).toHaveLength(0);
@@ -98,14 +84,7 @@ it("pages twelve products at a time and starts over when a shopper selects a pri
   });
   vi.stubGlobal("fetch", fetch);
   await act(async () =>
-    root.render(
-      <CatalogBrowse
-        storefront="beauty"
-        onAssistant={vi.fn()}
-        onSearch={vi.fn()}
-        disabled={false}
-      />,
-    ),
+    root.render(<CatalogBrowse storefront="beauty" onSearch={vi.fn()} disabled={false} />),
   );
   expect(element.querySelectorAll(".commerce-product")).toHaveLength(12);
   const pagination = () => element.querySelectorAll<HTMLButtonElement>(".store-pagination button");
@@ -137,14 +116,7 @@ it("discards a slow response after changing collections", async () => {
     .mockResolvedValueOnce({ ok: true, json: async () => ({ products: [SAMPLE_PRODUCTS[1]] }) });
   vi.stubGlobal("fetch", fetch);
   await act(async () =>
-    root.render(
-      <CatalogBrowse
-        onAssistant={vi.fn()}
-        storefront="beauty"
-        disabled={false}
-        onSearch={vi.fn()}
-      />,
-    ),
+    root.render(<CatalogBrowse storefront="beauty" disabled={false} onSearch={vi.fn()} />),
   );
   await act(async () =>
     element.querySelectorAll<HTMLButtonElement>(".store-collection-tabs button")[1].click(),

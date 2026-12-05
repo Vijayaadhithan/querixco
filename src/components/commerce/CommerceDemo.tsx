@@ -5,11 +5,10 @@ import {
   ArrowUp,
   ArrowDown,
   ChevronDown,
-  LayoutGrid,
-  MessageSquare,
+  History,
+  MessageCircle,
   ShoppingBag,
   LoaderCircle,
-  PanelLeft,
   Plus,
   RotateCcw,
   SlidersHorizontal,
@@ -45,6 +44,7 @@ import { CommerceHeader } from "./CommerceChrome";
 import { Brand } from "@/components/marketing/Brand";
 import { ShoppingFacets, ShoppingFilters } from "./ShoppingFilters";
 import { AssistantResponse } from "./AssistantResponse";
+import type { ProductSort } from "./ProductComparison";
 import { SavedSearches } from "./SavedSearches";
 import { pinReference, shopperMessage } from "@/features/commerce/display-references";
 import { ConversationHistory } from "./ConversationHistory";
@@ -114,14 +114,22 @@ function storedSample(): Conversation {
     return EMPTY_CONVERSATION;
   }
 }
-export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {}) {
+export function CommerceDemo({
+  storefront,
+  homeDepartments,
+}: {
+  storefront?: StorefrontID;
+  homeDepartments?: StorefrontID[];
+} = {}) {
   const portalUser = usePortalUser();
   const [showHistory, setShowHistory] = useState(false);
   const [saved, setSaved] = useState<Product[]>([]);
   const [showSaved, setShowSaved] = useState(false);
+  const [resultSort, setResultSort] = useState<ProductSort>("relevance");
   const [question, setQuestion] = useState<ProductQuestion | null>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
   const section = storefront ? STOREFRONTS[storefront] : undefined;
+  const Thread = section ? "div" : "main";
   const pendingKey = PENDING_KEY + (storefront ? `-${storefront}` : "");
   const starters = section
     ? section.prompts.map((text) => ({ text, label: text, kind: section.label }))
@@ -210,6 +218,8 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
   }
   function closeAssistant() {
     setWorkspaceView("results");
+    setShowContext(false);
+    document.getElementById("store-assistant-toggle")?.focus({ preventScroll: true });
   }
   // Preserve the displayed choices for each turn, including restored conversations.
   const choicesByTask = new Map<number, Group>();
@@ -245,6 +255,7 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
     setRetryAt(0);
     setConfirmDelete(false);
     setShowContext(false);
+    setResultSort("relevance");
     setWorkspaceView(storefront ? "results" : "chat");
     setClosedInspectionId(null);
     setQuestion(null);
@@ -707,6 +718,31 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
       setBusy(false);
     }
   }
+  const savedSearches = showContext && (
+    <aside className="chat-context" aria-label="Saved shopping preferences">
+      <div>
+        <strong>Your saved searches</strong>
+        <button aria-label="Close preferences" onClick={() => setShowContext(false)}>
+          <X size={17} />
+        </button>
+      </div>
+      <p>
+        {catalog && mode === "live"
+          ? `${catalog.product_count.toLocaleString()} products · ${catalog.categories.length} categories`
+          : "An illustrative shopping walkthrough"}
+      </p>
+      <SavedSearches
+        preferences={state.preferences}
+        disabled={busy || Boolean(pending)}
+        live={mode === "live"}
+        onSend={(text) => {
+          setShowContext(false);
+          returnToChat();
+          void send(text);
+        }}
+      />
+    </aside>
+  );
   return (
     <ShopContext.Provider
       value={{
@@ -731,6 +767,23 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
         {section ? (
           <StoreHeader
             storefront={storefront}
+            home={Boolean(homeDepartments)}
+            assistantOpen={workspaceView === "chat"}
+            history={
+              portalUser && (
+                <button
+                  ref={historyToggle}
+                  type="button"
+                  aria-label={showHistory ? "Hide history" : "Show history"}
+                  aria-expanded={showHistory}
+                  aria-controls="conversation-history"
+                  onClick={() => setShowHistory(!showHistory)}
+                >
+                  <History size={16} aria-hidden="true" />
+                  <span>History</span>
+                </button>
+              )
+            }
             allowed={portalUser?.storefronts ?? (Object.keys(STOREFRONTS) as StorefrontID[])}
             account={
               portalUser ? (
@@ -743,6 +796,7 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
             searchBusy={busy && Boolean(pending)}
             onSearch={(text) => {
               setCatalogView(false);
+              setResultSort("relevance");
               setWorkspaceView("results");
               void send(text);
             }}
@@ -785,120 +839,85 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
             />
           )}
           <div className="chat-main-column">
-            <div className="chat-toolbar">
-              <div className="chat-toolbar-heading">
-                {portalUser && storefront && (
+            {!section && (
+              <div className="chat-toolbar">
+                <div className="chat-toolbar-heading">
+                  <details className="chat-category-picker">
+                    <summary>
+                      <span>Shopping companion</span>
+                      <ChevronDown size={15} />
+                    </summary>
+                    <nav className="chat-sections" aria-label="Shopping sections">
+                      {Object.entries(STOREFRONTS)
+                        .filter(
+                          ([id]) =>
+                            !portalUser || portalUser.storefronts.includes(id as StorefrontID),
+                        )
+                        .map(([id, item]) => (
+                          <a
+                            key={id}
+                            href={`/${id}`}
+                            aria-current={storefront === id ? "page" : undefined}
+                          >
+                            {item.label}
+                          </a>
+                        ))}
+                    </nav>
+                  </details>
+                  <span className="chat-connection" role="status">
+                    <i />
+                    {mode === "sample"
+                      ? "Sample"
+                      : state.sessionId
+                        ? "Live catalog"
+                        : initialized
+                          ? "Not connected"
+                          : "Connecting…"}
+                  </span>
+                </div>
+                <div className="chat-toolbar-actions">
+                  {!storefront && (
+                    <button
+                      disabled={busy}
+                      onClick={() => void changeMode(mode === "live" ? "sample" : "live")}
+                      title={
+                        mode === "live" ? "Switch to sample walkthrough" : "Connect to live catalog"
+                      }
+                    >
+                      {mode === "live" ? "Try sample" : "Use live catalog"}
+                      {!available && mode === "sample" ? " · offline" : ""}
+                    </button>
+                  )}
                   <button
-                    ref={historyToggle}
-                    className="chat-icon-button"
-                    aria-label={showHistory ? "Hide history" : "Show history"}
-                    aria-expanded={showHistory}
-                    aria-controls="conversation-history"
-                    onClick={() => setShowHistory(!showHistory)}
+                    aria-expanded={showContext}
+                    aria-label="Conversation preferences"
+                    onClick={() => setShowContext(!showContext)}
                   >
-                    <PanelLeft size={19} />
-                    <span>Recent shopping</span>
+                    <SlidersHorizontal size={17} />
+                    <span>Saved searches{tasks.length > 0 ? ` · ${tasks.length}` : ""}</span>
                   </button>
-                )}
-                <details className="chat-category-picker">
-                  <summary>
-                    <span>{section?.label ?? "Shopping companion"}</span>
-                    <ChevronDown size={15} />
-                  </summary>
-                  <nav className="chat-sections" aria-label="Shopping sections">
-                    {Object.entries(STOREFRONTS)
-                      .filter(
-                        ([id]) =>
-                          !portalUser || portalUser.storefronts.includes(id as StorefrontID),
-                      )
-                      .map(([id, item]) => (
-                        <a
-                          key={id}
-                          href={`/${id}`}
-                          aria-current={storefront === id ? "page" : undefined}
-                        >
-                          {item.label}
-                        </a>
-                      ))}
-                  </nav>
-                </details>
-                <span className="chat-connection" role="status">
-                  <i />
-                  {mode === "sample"
-                    ? "Sample"
-                    : state.sessionId
-                      ? "Live catalog"
-                      : initialized
-                        ? "Not connected"
-                        : "Connecting…"}
-                </span>
-              </div>
-              <div className="chat-toolbar-actions">
-                {!storefront && (
+                  {portalUser && (
+                    <button
+                      className="chat-delete-current"
+                      aria-label="Delete chat"
+                      disabled={busy || !state.messages.length}
+                      onClick={() => setConfirmDelete(true)}
+                    >
+                      <Trash2 size={17} />
+                    </button>
+                  )}
                   <button
+                    aria-label={section ? "New shopping session" : "New chat"}
                     disabled={busy}
-                    onClick={() => void changeMode(mode === "live" ? "sample" : "live")}
-                    title={
-                      mode === "live" ? "Switch to sample walkthrough" : "Connect to live catalog"
-                    }
+                    onClick={() => (portalUser ? void reset(false) : setConfirmDelete(true))}
                   >
-                    {mode === "live" ? "Try sample" : "Use live catalog"}
-                    {!available && mode === "sample" ? " · offline" : ""}
-                  </button>
-                )}
-                <button
-                  aria-expanded={showContext}
-                  aria-label="Conversation preferences"
-                  onClick={() => setShowContext(!showContext)}
-                >
-                  <SlidersHorizontal size={17} />
-                  <span>Saved searches{tasks.length > 0 ? ` · ${tasks.length}` : ""}</span>
-                </button>
-                {portalUser && (
-                  <button
-                    className="chat-delete-current"
-                    aria-label="Delete chat"
-                    disabled={busy || !state.messages.length}
-                    onClick={() => setConfirmDelete(true)}
-                  >
-                    <Trash2 size={17} />
-                  </button>
-                )}
-                <button
-                  aria-label={section ? "New shopping session" : "New chat"}
-                  disabled={busy}
-                  onClick={() => (portalUser ? void reset(false) : setConfirmDelete(true))}
-                >
-                  <Plus size={18} />
-                  <span>{section ? "Start fresh" : "New chat"}</span>
-                </button>
-              </div>
-            </div>
-            {showContext && (
-              <aside className="chat-context" aria-label="Saved shopping preferences">
-                <div>
-                  <strong>Your saved searches</strong>
-                  <button aria-label="Close preferences" onClick={() => setShowContext(false)}>
-                    <X size={17} />
+                    <Plus size={18} />
+                    <span>{section ? "Start fresh" : "New chat"}</span>
                   </button>
                 </div>
-                <p>
-                  {catalog && mode === "live"
-                    ? `${catalog.product_count.toLocaleString()} products · ${catalog.categories.length} categories`
-                    : "An illustrative shopping walkthrough"}
-                </p>
-                <SavedSearches
-                  preferences={state.preferences}
-                  disabled={busy || Boolean(pending)}
-                  live={mode === "live"}
-                  onSend={(text) => {
-                    setShowContext(false);
-                    returnToChat();
-                    void send(text);
-                  }}
-                />
-              </aside>
+              </div>
             )}
+            {!section && savedSearches}
             {(confirmDelete || deleteTarget) && (
               <PortalDialog
                 busy={busy}
@@ -933,30 +952,6 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
                 </div>
               </PortalDialog>
             )}
-            {section && (
-              <div className="shop-view-switch" role="group" aria-label="Shopping workspace view">
-                <button
-                  type="button"
-                  aria-controls="shop-chat"
-                  aria-pressed={workspaceView === "chat"}
-                  onClick={() => setWorkspaceView("chat")}
-                >
-                  <MessageSquare size={15} aria-hidden="true" /> Assistant
-                  {replyNeedsAttention && !busy && (
-                    <span className="shop-reply-badge">Reply needed</span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  aria-controls="shop-results"
-                  aria-pressed={workspaceView === "results"}
-                  onClick={() => setWorkspaceView("results")}
-                >
-                  <LayoutGrid size={15} aria-hidden="true" /> Shop
-                  {resultCount > 0 && <span>{resultCount}</span>}
-                </button>
-              </div>
-            )}
             <div className={section ? "shop-workspace" : "shop-inline"} data-view={workspaceView}>
               <div
                 className="shop-chat"
@@ -968,16 +963,51 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
                 }}
               >
                 {section && (
-                  <div className="store-assistant-heading">
-                    <div>
-                      <strong>Your shopping assistant</strong>
+                  <>
+                    <div className="store-assistant-heading">
+                      <strong>
+                        <MessageCircle size={15} aria-hidden="true" /> Shopping assistant
+                      </strong>
+                      <button
+                        type="button"
+                        aria-label="Close shopping assistant"
+                        onClick={closeAssistant}
+                      >
+                        <X size={16} aria-hidden="true" />
+                      </button>
                     </div>
-                    <button aria-label="Close shopping assistant" onClick={closeAssistant}>
-                      <X size={19} />
-                    </button>
-                  </div>
+                    <div className="store-assistant-tools chat-toolbar-actions">
+                      <button
+                        aria-expanded={showContext}
+                        aria-label="Conversation preferences"
+                        onClick={() => setShowContext(!showContext)}
+                      >
+                        <SlidersHorizontal size={14} aria-hidden="true" />
+                        <span>Saved searches{tasks.length > 0 ? ` · ${tasks.length}` : ""}</span>
+                      </button>
+                      {portalUser && (
+                        <button
+                          className="chat-delete-current"
+                          aria-label="Delete chat"
+                          disabled={busy || !state.messages.length}
+                          onClick={() => setConfirmDelete(true)}
+                        >
+                          <Trash2 size={17} />
+                        </button>
+                      )}
+                      <button
+                        aria-label={section ? "New shopping session" : "New chat"}
+                        disabled={busy}
+                        onClick={() => (portalUser ? void reset(false) : setConfirmDelete(true))}
+                      >
+                        <Plus size={14} aria-hidden="true" />
+                        <span>New chat</span>
+                      </button>
+                    </div>
+                    {savedSearches}
+                  </>
                 )}
-                <main
+                <Thread
                   className="chat-thread"
                   ref={thread}
                   onScroll={() => {
@@ -1006,15 +1036,19 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
                   >
                     {state.messages.length === 0 && !pending && (
                       <div className="chat-welcome">
-                        <span className="chat-welcome-mark">
-                          <Brand light markOnly />
-                        </span>
-                        <h1>
-                          {section ? "What do you have in mind?" : "What are you looking for?"}
-                        </h1>
+                        {!section && (
+                          <span className="chat-welcome-mark">
+                            <Brand light markOnly />
+                          </span>
+                        )}
+                        {section ? (
+                          <h2>What are you shopping for?</h2>
+                        ) : (
+                          <h1>What are you looking for?</h1>
+                        )}
                         <p>
                           {section
-                            ? "Tell me the occasion, your style, or your budget. We’ll narrow it down together."
+                            ? "Tell me what you need or choose a search below."
                             : "Tell me what matters to you. We’ll find a few good options together."}
                         </p>
                         <div className="chat-starters">
@@ -1135,7 +1169,7 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
                       </article>
                     )}
                   </div>
-                </main>
+                </Thread>
                 <div className="chat-composer-dock">
                   {awayFromBottom && (
                     <button
@@ -1287,9 +1321,8 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
                 </div>
               </div>
               {section && (
-                <aside className="shop-results" id="shop-results" aria-label="Shopping results">
+                <main className="shop-results" id="shop-results" aria-label="Shopping results">
                   <div className="shop-results-header">
-                    <LayoutGrid size={20} aria-hidden="true" />
                     <div>
                       <h2 ref={resultsHeading} tabIndex={-1}>
                         {inspection?.commerce?.action === "compare"
@@ -1317,6 +1350,19 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
                       >
                         Browse collections
                       </button>
+                    )}
+                    {portalUser && !showCatalog && !inspection && resultCount > 1 && (
+                      <label className="store-result-sort">
+                        Sort by
+                        <select
+                          value={resultSort}
+                          onChange={(event) => setResultSort(event.target.value as ProductSort)}
+                        >
+                          <option value="relevance">Relevance</option>
+                          <option value="price-asc">Price: low to high</option>
+                          <option value="price-desc">Price: high to low</option>
+                        </select>
+                      </label>
                     )}
                     {busy && pending && !openingId && (
                       <span className="shop-results-status" role="status">
@@ -1373,6 +1419,7 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
                             content={provisionalBatch ? "" : (lastBatch?.content ?? "")}
                             commerce={resultBatch}
                             placement="results"
+                            sort={resultSort}
                             actionable={!provisionalBatch}
                             sample={mode === "sample"}
                             disabled={busy || Boolean(pending)}
@@ -1381,7 +1428,7 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
                         </div>
                       ) : showCatalog && (portalUser || (initialized && state.sessionId)) ? (
                         <CatalogBrowse
-                          onAssistant={returnToChat}
+                          homeDepartments={homeDepartments}
                           onResults={
                             catalogView && (resultBatch || inspection) ? openResults : undefined
                           }
@@ -1429,7 +1476,7 @@ export function CommerceDemo({ storefront }: { storefront?: StorefrontID } = {})
                       </div>
                     )}
                   </div>
-                </aside>
+                </main>
               )}
             </div>
           </div>

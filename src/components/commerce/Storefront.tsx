@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight, Heart, LoaderCircle, Search, Sparkles, X } from "lucide-react";
+import {
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  Heart,
+  LoaderCircle,
+  MessageCircle,
+  Search,
+  UserRound,
+  X,
+} from "lucide-react";
 import { Brand } from "@/components/marketing/Brand";
 import { STOREFRONTS, type StorefrontID, commerceURL } from "@/features/commerce/storefronts";
 import { COLLECTION_PAGE_SIZE, COLLECTIONS, PRICE_PRESETS } from "@/features/commerce/collections";
@@ -9,10 +19,20 @@ import { Comparison } from "./ProductComparison";
 import { PortalDialog } from "./PortalDialog";
 import { useShop } from "./ShopContext";
 
+const departmentNames = {
+  clothing: "Clothing",
+  beauty: "Beauty",
+  footwear: "Shoes",
+  fashion: "Accessories",
+} satisfies Record<StorefrontID, string>;
+
 export function StoreHeader({
   storefront,
   allowed,
   account,
+  home = false,
+  history,
+  assistantOpen = false,
   disabled = false,
   searchBusy = false,
   onSearch,
@@ -22,6 +42,9 @@ export function StoreHeader({
   storefront?: StorefrontID;
   allowed: StorefrontID[];
   account: ReactNode;
+  home?: boolean;
+  history?: ReactNode;
+  assistantOpen?: boolean;
   disabled?: boolean;
   searchBusy?: boolean;
   onSearch?: (text: string) => void;
@@ -32,9 +55,10 @@ export function StoreHeader({
   const shop = useShop();
   return (
     <header className="store-header">
-      <div className="store-header-main">
+      <div className="store-header-main store-shell">
         <a href="/demo/commerce" className="store-brand" aria-label="Querix shop home">
           <Brand />
+          <span>Shop</span>
         </a>
         {onSearch && (
           <form
@@ -47,30 +71,36 @@ export function StoreHeader({
               }
             }}
           >
-            <Search size={20} aria-hidden="true" />
+            <Search size={16} aria-hidden="true" />
             <input
               aria-label="Search the store"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               maxLength={1000}
-              placeholder="Search products"
+              type="search"
+              placeholder={
+                storefront
+                  ? `Search ${departmentNames[storefront].toLowerCase()}`
+                  : "Search products"
+              }
             />
             <button disabled={disabled || !query.trim()} type="submit">
               {searchBusy ? (
-                <LoaderCircle size={16} className="commerce-spin" aria-hidden="true" />
+                <LoaderCircle size={14} className="commerce-spin" aria-hidden="true" />
               ) : null}
               {searchBusy ? "Searching" : "Search"}
             </button>
           </form>
         )}
         <div className="store-header-actions">
+          {history}
           {onSaved && (
             <button
               onClick={onSaved}
               aria-label={`Open shortlist, ${shop?.saved.length ?? 0} items`}
             >
-              <Heart size={20} />
-              <span>Shortlist{shop?.saved.length ? ` (${shop.saved.length})` : ""}</span>
+              <Heart size={16} aria-hidden="true" />
+              <span>Saved{shop?.saved.length ? ` (${shop.saved.length})` : ""}</span>
             </button>
           )}
           <details
@@ -82,50 +112,100 @@ export function StoreHeader({
               }
             }}
           >
-            <summary>Account</summary>
+            <summary aria-label="Account">
+              <UserRound size={16} aria-hidden="true" />
+              <span>Account</span>
+            </summary>
             <div>{account}</div>
           </details>
         </div>
       </div>
       <div className="store-navigation">
-        <nav aria-label="Shop departments">
-          <a href="/demo/commerce" aria-current={!storefront ? "page" : undefined}>
-            Shop
-          </a>
-          {allowed.map((id) => (
-            <a key={id} href={`/${id}`} aria-current={storefront === id ? "page" : undefined}>
-              {STOREFRONTS[id].label}
+        <div className="store-navigation-inner store-shell">
+          <nav aria-label="Shop departments">
+            <a href="/demo/commerce" aria-current={home ? "page" : undefined}>
+              Shop home
             </a>
-          ))}
-        </nav>
-        {onAssistant && (
-          <button
-            className="store-assistant-toggle"
-            onClick={onAssistant}
-            aria-label="Shopping assistant"
-          >
-            <Sparkles size={16} /> Shopping assistant
-          </button>
-        )}
+            {allowed.map((id) => (
+              <a
+                key={id}
+                href={`/${id}`}
+                aria-current={!home && storefront === id ? "page" : undefined}
+              >
+                {departmentNames[id]}
+              </a>
+            ))}
+          </nav>
+          {onAssistant && (
+            <button
+              type="button"
+              className="store-assistant-toggle"
+              id="store-assistant-toggle"
+              onClick={onAssistant}
+              aria-label="Shopping assistant"
+              aria-expanded={assistantOpen}
+              aria-controls="shop-chat"
+            >
+              <MessageCircle size={15} aria-hidden="true" />
+              <span>Shopping assistant</span>
+            </button>
+          )}
+        </div>
       </div>
     </header>
+  );
+}
+
+function ShopLanding({ departments }: { departments: StorefrontID[] }) {
+  return (
+    <>
+      <section className="store-hero">
+        <div>
+          <h1>Shop everyday essentials</h1>
+          <p>Explore the catalog by department.</p>
+          <a href="#store-catalog">
+            Browse products <ArrowRight size={14} aria-hidden="true" />
+          </a>
+        </div>
+        <img
+          src="/commerce/photos/storefront-edit.jpg"
+          alt=""
+          width={1280}
+          height={720}
+          decoding="async"
+        />
+      </section>
+      <nav className="store-departments" aria-label="Browse by department">
+        {departments.map((id) => (
+          <a className="store-department-link" href={`/${id}`} key={id}>
+            <span
+              className={`store-department-photo store-department-photo-${id}`}
+              aria-hidden="true"
+            />
+            <span>{departmentNames[id]}</span>
+            <ChevronRight size={14} aria-hidden="true" />
+          </a>
+        ))}
+      </nav>
+    </>
   );
 }
 
 export function CatalogBrowse({
   storefront,
   onSearch,
-  onAssistant,
+  homeDepartments,
   onResults,
   disabled,
 }: {
   storefront: StorefrontID;
   onSearch: (text: string) => void;
-  onAssistant: () => void;
+  homeDepartments?: StorefrontID[];
   onResults?: () => void;
   disabled: boolean;
 }) {
-  const collections = COLLECTIONS[storefront].items;
+  const collections = COLLECTIONS[storefront];
+  const DepartmentHeading = homeDepartments ? "h2" : "h1";
   const [selected, setSelected] = useState(0);
   const [price, setPrice] = useState("");
   const [cursors, setCursors] = useState<string[]>([""]);
@@ -139,7 +219,7 @@ export function CatalogBrowse({
   const [chosen, setChosen] = useState<string[]>([]);
   const [comparing, setComparing] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
-  const gridHeading = useRef<HTMLHeadingElement>(null);
+  const gridHeading = useRef<HTMLSpanElement>(null);
   const page = cursors.length;
   const cursor = cursors.at(-1)!;
   useEffect(() => {
@@ -192,15 +272,23 @@ export function CatalogBrowse({
   }
   return (
     <div className="store-browse">
-      <div className="store-department-heading">
-        <h1>{STOREFRONTS[storefront].label}</h1>
-        <div>
-          {onResults && <button onClick={onResults}>Assistant results</button>}
-          <button onClick={onAssistant}>
-            <Sparkles size={16} /> Ask the assistant
+      {homeDepartments ? (
+        <ShopLanding departments={homeDepartments} />
+      ) : (
+        <nav className="store-breadcrumb" aria-label="Breadcrumb">
+          <a href="/demo/commerce">Shop home</a>
+          <ChevronRight size={12} aria-hidden="true" />
+          <span aria-current="page">{departmentNames[storefront]}</span>
+        </nav>
+      )}
+      <header className="store-department-heading" id="store-catalog">
+        <DepartmentHeading>{STOREFRONTS[storefront].label}</DepartmentHeading>
+        {onResults && (
+          <button type="button" onClick={onResults}>
+            Back to search results
           </button>
-        </div>
-      </div>
+        )}
+      </header>
       <div className="store-collection-toolbar">
         <div className="store-collection-tabs" role="group" aria-label="Collections">
           {collections.map((label, index) => (
@@ -236,9 +324,9 @@ export function CatalogBrowse({
         </label>
       </div>
       <div className="store-collection-heading">
-        <h2 tabIndex={-1} ref={gridHeading}>
+        <span className="sr-only" tabIndex={-1} ref={gridHeading}>
           {collections[selected]}
-        </h2>
+        </span>
         <span className="store-catalog-status" role="status">
           {loading
             ? "Loading products…"
@@ -340,7 +428,7 @@ export function CatalogBrowse({
             <div className="store-modal-header">
               <h2 id="portal-dialog-title">{comparing ? "Compare your finds" : "A closer look"}</h2>
               <button aria-label="Close product details" onClick={close}>
-                <X size={20} />
+                <X size={16} aria-hidden="true" />
               </button>
             </div>
             {detail ? (
@@ -379,7 +467,7 @@ export function Shortlist({ onClose }: { onClose: () => void }) {
         <div className="store-modal-header">
           <h2 id="portal-dialog-title">Your shortlist</h2>
           <button aria-label="Close shortlist" onClick={onClose}>
-            <X size={20} />
+            <X size={16} aria-hidden="true" />
           </button>
         </div>
         <p className="store-shortlist-note">
@@ -388,14 +476,14 @@ export function Shortlist({ onClose }: { onClose: () => void }) {
         {shop?.saved.length ? (
           <div className="store-product-grid">
             {shop.saved.map((product) => (
-              <ProductCard key={product.product_id} product={product} />
+              <ProductCard key={product.product_id} product={product} catalog />
             ))}
           </div>
         ) : (
           <div className="store-empty">
-            <Heart size={28} />
-            <h3>Keep your favorites close</h3>
-            <p>Tap the heart on any product to save it here while you shop.</p>
+            <Heart size={18} aria-hidden="true" />
+            <h3>No saved products yet</h3>
+            <p>Use the heart on a product to save it here.</p>
           </div>
         )}
       </div>

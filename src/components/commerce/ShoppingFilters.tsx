@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useId, useState } from "react";
+import { SlidersHorizontal } from "lucide-react";
 import { latestGroups, type Commerce, type Task, type Message } from "@/features/commerce/model";
 import { PRICE_PRESETS } from "@/features/commerce/collections";
 
@@ -255,82 +256,97 @@ export function ShoppingFacets({
   onSend: (text: string) => void;
 }) {
   const [selected, setSelected] = useState<number | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const fieldsId = useId();
   const task =
     current.tasks.find((item) => item.id === selected) ??
     current.tasks.find((item) => item.id === current.active_task_id) ??
     current.tasks[0];
   if (!task) return null;
+  const applied = fields.filter((field) => valueOf(task, field)).length;
   return (
-    <aside className="store-facets" aria-label="Filter search results">
+    <aside className="store-facets" aria-label="Filter search results" data-expanded={expanded}>
       <h3>Filters</h3>
-      {current.tasks.length > 1 && (
-        <label>
-          Shopping item
-          <select
-            value={task.id}
-            disabled={disabled}
-            onChange={(event) => setSelected(Number(event.target.value))}
-          >
-            {current.tasks.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.query}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {(["maximum price", "minimum price"] as const).map((field) => {
-        const maximum = field === "maximum price";
-        const value = valueOf(task, field);
-        const other = Number(
-          valueOf(task, maximum ? "minimum price" : "maximum price") || (maximum ? 0 : Infinity),
-        );
-        const presets = PRICE_PRESETS.filter((amount) =>
-          maximum ? amount >= other : amount <= other,
-        );
-        const options = [...new Set([...presets.map(String), ...(value ? [value] : [])])]
-          .filter((option) => option === value || Number(option) !== Number(value))
-          .sort((a, b) => Number(a) - Number(b));
-        return (
-          <label key={field}>
-            {maximum ? "Maximum price" : "Minimum price"}
+      <button
+        type="button"
+        className="store-filter-toggle"
+        aria-expanded={expanded}
+        aria-controls={fieldsId}
+        onClick={() => setExpanded(!expanded)}
+      >
+        <SlidersHorizontal size={14} aria-hidden="true" />
+        Filters{applied > 0 ? ` (${applied})` : ""}
+      </button>
+      <div className="store-facet-fields" id={fieldsId}>
+        {current.tasks.length > 1 && (
+          <label>
+            Shopping item
             <select
-              value={value}
+              value={task.id}
               disabled={disabled}
-              onChange={(event) => onSend(command(task, field, event.target.value))}
+              onChange={(event) => setSelected(Number(event.target.value))}
             >
-              <option value="">{maximum ? "Any price" : "No minimum"}</option>
-              {options.map((option) => (
-                <option key={option} value={option}>
-                  {priceFormatter.format(Number(option))}
-                  {maximum ? " or less" : " or more"}
+              {current.tasks.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.query}
                 </option>
               ))}
             </select>
           </label>
-        );
-      })}
-      {listingFields.map((field) => {
-        const options = getFacetOptions(messages, task, field);
-        if (!options.length) return null;
-        return (
-          <label key={field}>
-            {field[0].toUpperCase() + field.slice(1)}
-            <select
-              value={valueOf(task, field)}
-              disabled={disabled}
-              onChange={(event) => onSend(command(task, field, event.target.value))}
-            >
-              <option value="">Any {field}</option>
-              {options.map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </select>
-          </label>
-        );
-      })}
+        )}
+        {(["maximum price", "minimum price"] as const).map((field) => {
+          const maximum = field === "maximum price";
+          const value = valueOf(task, field);
+          const other = Number(
+            valueOf(task, maximum ? "minimum price" : "maximum price") || (maximum ? 0 : Infinity),
+          );
+          const presets = PRICE_PRESETS.filter((amount) =>
+            maximum ? amount >= other : amount <= other,
+          );
+          const options = [...new Set([...presets.map(String), ...(value ? [value] : [])])]
+            .filter((option) => option === value || Number(option) !== Number(value))
+            .sort((a, b) => Number(a) - Number(b));
+          return (
+            <label key={field}>
+              {maximum ? "Maximum price" : "Minimum price"}
+              <select
+                value={value}
+                disabled={disabled}
+                onChange={(event) => onSend(command(task, field, event.target.value))}
+              >
+                <option value="">{maximum ? "Any price" : "No minimum"}</option>
+                {options.map((option) => (
+                  <option key={option} value={option}>
+                    {priceFormatter.format(Number(option))}
+                    {maximum ? " or less" : " or more"}
+                  </option>
+                ))}
+              </select>
+            </label>
+          );
+        })}
+        {listingFields.map((field) => {
+          const options = getFacetOptions(messages, task, field);
+          if (!options.length) return null;
+          return (
+            <label key={field}>
+              {field[0].toUpperCase() + field.slice(1)}
+              <select
+                value={valueOf(task, field)}
+                disabled={disabled}
+                onChange={(event) => onSend(command(task, field, event.target.value))}
+              >
+                <option value="">Any {field}</option>
+                {options.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+            </label>
+          );
+        })}
+      </div>
     </aside>
   );
 }

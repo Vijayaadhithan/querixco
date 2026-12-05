@@ -124,11 +124,27 @@ function compareCommand(products: Product[], group: Group, ids: string[]) {
   return `Compare option ${positions[0]} and option ${positions[1]} in task ${group.task_id} (referring to ${ids.join(" and ")} in task ${group.task_id})`;
 }
 
+export type ProductSort = "relevance" | "price-asc" | "price-desc";
+
+function orderProducts(products: Product[], sort: ProductSort) {
+  if (sort === "relevance") return products;
+  const amount = (product: Product) =>
+    product.price.amount?.trim() ? Number(product.price.amount) : NaN;
+  return [...products].sort((a, b) => {
+    const left = amount(a);
+    const right = amount(b);
+    if (!Number.isFinite(left) || !Number.isFinite(right))
+      return Number(Number.isFinite(right)) - Number(Number.isFinite(left));
+    return sort === "price-asc" ? left - right : right - left;
+  });
+}
+
 export function ProductOptions({
   group,
   maximum,
   sample,
   storefrontResults = false,
+  sort = "relevance",
   disabled,
   onDetails,
   onAsk,
@@ -139,6 +155,7 @@ export function ProductOptions({
   maximum?: string | number | null;
   sample: boolean;
   storefrontResults?: boolean;
+  sort?: ProductSort;
   disabled: boolean;
   onDetails?: (p: Product) => void;
   onAsk?: (p: Product) => void;
@@ -187,7 +204,7 @@ export function ProductOptions({
         role="region"
         aria-label="Product options"
       >
-        {products.map((product, index) => {
+        {orderProducts(products, sort).map((product, index) => {
           const selected = chosen.includes(product.product_id);
           return (
             <ProductCard

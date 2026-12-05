@@ -1,21 +1,47 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { PortalGate, Workspace } from "@/components/commerce/Portal";
+import { CommerceDemo } from "@/components/commerce/CommerceDemo";
+import { PortalFrame, PortalGate } from "@/components/commerce/Portal";
+import { usePortalUser } from "@/features/commerce/portal-context";
+import { STOREFRONTS, type StorefrontID } from "@/features/commerce/storefronts";
+
+function ShopHome() {
+  const user = usePortalUser();
+  const departments = (Object.keys(STOREFRONTS) as StorefrontID[]).filter((id) =>
+    user?.storefronts.includes(id),
+  );
+  if (departments[0]) {
+    return (
+      <CommerceDemo
+        key={departments[0]}
+        storefront={departments[0]}
+        homeDepartments={departments}
+      />
+    );
+  }
+  return (
+    <PortalFrame>
+      <div className="portal-card portal-empty">
+        <h1>No departments assigned</h1>
+        <p>Contact your administrator for catalog access.</p>
+      </div>
+    </PortalFrame>
+  );
+}
 export const Route = createFileRoute("/demo/commerce")({
   ssr: false,
   head: () => ({
     meta: [
-      { title: "Shopping companion — Querix demo" },
+      { title: "Querix Shop — Interactive commerce demo" },
       {
         name: "description",
-        content:
-          "Explore conversational shopping with a sample beauty and fashion catalog, or connect the live commerce backend.",
+        content: "Browse the Querix catalog and shop with a conversational assistant.",
       },
       { name: "robots", content: "noindex, nofollow" },
     ],
   }),
   component: () => (
     <PortalGate>
-      <Workspace />
+      <ShopHome />
     </PortalGate>
   ),
 });

@@ -52,8 +52,50 @@ export function ProductCard({
   const reasons = (product.why_recommended ?? []).filter(
     (reason) => details || !sharedReasons.includes(reason),
   );
+  const actions = (
+    <>
+      {comparison && (
+        <label className="product-compare-choice">
+          <input
+            type="checkbox"
+            aria-label={`Compare ${product.title}`}
+            checked={comparison.selected}
+            disabled={disabled || comparison.disabled}
+            onChange={comparison.toggle}
+          />
+          Compare
+        </label>
+      )}
+      {onAsk && (
+        <button
+          type="button"
+          className="store-product-question"
+          aria-label={catalog ? `Ask about ${product.title}` : undefined}
+          disabled={disabled}
+          onClick={onAsk}
+        >
+          <MessageSquare size={catalog ? 13 : 14} aria-hidden="true" />{" "}
+          {catalog ? "Ask" : "Ask about this"}
+        </button>
+      )}
+      {((!catalog && onDetails) || onSimilar) && (
+        <button
+          className="commerce-card-action"
+          onClick={onSimilar ?? onDetails}
+          disabled={disabled}
+          aria-label={
+            onSimilar ? `Find products similar to ${product.title}` : `View ${product.title}`
+          }
+        >
+          {onSimilar ? "Find similar" : sample ? "View details" : "View listing details"}{" "}
+        </button>
+      )}
+    </>
+  );
   return (
-    <article className={`commerce-product${comparison?.selected ? " is-selected" : ""}`}>
+    <article
+      className={`commerce-product${catalog ? " store-card" : ""}${comparison?.selected ? " is-selected" : ""}`}
+    >
       <div className={`commerce-product-image${image?.endsWith(".webp") ? " has-photo" : ""}`}>
         {image && !failed ? (
           <img
@@ -64,7 +106,7 @@ export function ProductCard({
                 : undefined
             }
             sizes={
-              thumbnail ? "(max-width: 800px) 45vw, (max-width: 1099px) 30vw, 20vw" : undefined
+              thumbnail ? "(max-width: 520px) 46vw, (max-width: 880px) 29vw, 190px" : undefined
             }
             alt={product.title}
             width={640}
@@ -81,6 +123,16 @@ export function ProductCard({
             <span>Image unavailable</span>
           </div>
         )}
+        {catalog && onDetails && (
+          <button
+            type="button"
+            className="store-card-image-action"
+            tabIndex={-1}
+            aria-hidden="true"
+            disabled={disabled}
+            onClick={onDetails}
+          />
+        )}
         {shop && (
           <button
             className="store-save"
@@ -88,7 +140,11 @@ export function ProductCard({
             aria-pressed={saved}
             onClick={() => shop.toggleSaved(product)}
           >
-            <Heart size={18} fill={saved ? "currentColor" : "none"} />
+            <Heart
+              size={catalog ? 14 : 18}
+              fill={saved ? "currentColor" : "none"}
+              aria-hidden="true"
+            />
           </button>
         )}
         {!catalog && (
@@ -153,35 +209,7 @@ export function ProductCard({
             </div>
           </dl>
         )}
-        {comparison && (
-          <label className="product-compare-choice">
-            <input
-              type="checkbox"
-              aria-label={`Compare ${product.title}`}
-              checked={comparison.selected}
-              disabled={disabled || comparison.disabled}
-              onChange={comparison.toggle}
-            />
-            Compare
-          </label>
-        )}
-        {onAsk && (
-          <button className="store-product-question" disabled={disabled} onClick={onAsk}>
-            <MessageSquare size={14} /> Ask about this
-          </button>
-        )}
-        {((!catalog && onDetails) || onSimilar) && (
-          <button
-            className="commerce-card-action"
-            onClick={onSimilar ?? onDetails}
-            disabled={disabled}
-            aria-label={
-              onSimilar ? `Find products similar to ${product.title}` : `View ${product.title}`
-            }
-          >
-            {onSimilar ? "Find similar" : sample ? "View details" : "View listing details"}{" "}
-          </button>
-        )}
+        {catalog ? <div className="store-card-actions">{actions}</div> : actions}
       </div>
     </article>
   );

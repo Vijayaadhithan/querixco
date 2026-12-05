@@ -1,19 +1,8 @@
 import { PortalContext, usePortalUser } from "@/features/commerce/portal-context";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import {
-  ArrowRight,
-  LockKeyhole,
-  LogOut,
-  ShieldCheck,
-  UserRound,
-  ShoppingBag,
-  Sparkles,
-  Footprints,
-  Watch,
-} from "lucide-react";
-import { listLive, liveStatus, openLive } from "@/features/commerce/client";
+import { ArrowRight, LockKeyhole, LogOut, ShieldCheck, UserRound } from "lucide-react";
 import { CommerceHeader } from "./CommerceChrome";
-import { STOREFRONTS, type StorefrontID } from "@/features/commerce/storefronts";
+import type { StorefrontID } from "@/features/commerce/storefronts";
 import {
   clearPrivateBrowserState,
   portalRequest,
@@ -22,9 +11,6 @@ import {
 } from "@/features/commerce/portal-client";
 import "./commerce.css";
 import "./portal.css";
-import "./storefront.css";
-import { StoreHeader } from "./Storefront";
-import { COLLECTIONS } from "@/features/commerce/collections";
 
 function Feedback({ error }: { error: string }) {
   return error ? (
@@ -331,108 +317,6 @@ export function PortalGate({
     <PortalContext.Provider key={user.id} value={user}>
       {children}
     </PortalContext.Provider>
-  );
-}
-const ICONS = { clothing: ShoppingBag, beauty: Sparkles, footwear: Footprints, fashion: Watch };
-function CategoryEntry({ id }: { id: StorefrontID }) {
-  const [resume, setResume] = useState<string | null>(null);
-  const [ready, setReady] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const category = STOREFRONTS[id];
-  const Icon = ICONS[id];
-  useEffect(() => {
-    let mounted = true;
-    async function checkHistory() {
-      try {
-        const status = await liveStatus(id);
-        if (!mounted) return;
-        if (status.active) setResume("active");
-        else {
-          const page = await listLive(id);
-          if (mounted) setResume(page.conversations.find((item) => !item.is_empty)?.id ?? null);
-        }
-        if (mounted) setReady(true);
-      } catch {
-        // The category link still opens the normal reconnect flow.
-      }
-    }
-    void checkHistory();
-    return () => {
-      mounted = false;
-    };
-  }, [id]);
-  async function enter() {
-    setBusy(true);
-    setError("");
-    try {
-      if (resume && resume !== "active") await openLive(resume, id);
-      window.location.assign(`/${id}#assistant`);
-    } catch {
-      setError("Could not open this chat. Try again.");
-      setBusy(false);
-    }
-  }
-  return (
-    <article className={`portal-category store-department store-department-${id}`}>
-      <a href={`/${id}`} className="store-department-image" aria-label={`Browse ${category.label}`}>
-        {COLLECTIONS[id].image ? (
-          <img src={COLLECTIONS[id].image} alt="" />
-        ) : (
-          <Icon size={46} strokeWidth={1.3} aria-hidden="true" />
-        )}
-      </a>
-      <h2>{category.label}</h2>
-      <div className="portal-category-actions">
-        {ready ? (
-          <>
-            {resume && (
-              <button disabled={busy} onClick={() => void enter()}>
-                Continue chat
-              </button>
-            )}
-            <a href={`/${id}`}>
-              Shop {category.label} <ArrowRight size={14} aria-hidden="true" />
-            </a>
-          </>
-        ) : (
-          <a href={`/${id}`}>Browse {category.label}</a>
-        )}
-      </div>
-      {error && <p role="alert">{error}</p>}
-    </article>
-  );
-}
-export function Workspace() {
-  const user = usePortalUser()!;
-  return (
-    <div className="commerce-app store-page store-home">
-      <StoreHeader allowed={user.storefronts} account={<PortalAccountBar user={user} />} />
-      <main className="store-home-main">
-        <header className="store-home-heading">
-          <h1>Shop by department</h1>
-        </header>
-        {user.storefronts.length ? (
-          <div className="portal-category-grid">
-            {(Object.keys(STOREFRONTS) as StorefrontID[])
-              .filter((id) => user.storefronts.includes(id))
-              .map((id) => (
-                <CategoryEntry key={id} id={id} />
-              ))}
-          </div>
-        ) : (
-          <div className="portal-card portal-empty">
-            <LockKeyhole size={28} />
-            <h2>No categories assigned yet</h2>
-            <p>Contact your administrator to enable access. Your account is ready.</p>
-          </div>
-        )}
-        <p className="portal-footnote">
-          Your shopping conversations are saved to your account. This demo uses historical catalog
-          prices; stock and checkout are not available.
-        </p>
-      </main>
-    </div>
   );
 }
 export function AccountPage() {
