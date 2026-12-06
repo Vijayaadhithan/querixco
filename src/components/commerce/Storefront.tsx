@@ -14,6 +14,7 @@ import { Brand } from "@/components/marketing/Brand";
 import { STOREFRONTS, type StorefrontID, commerceURL } from "@/features/commerce/storefronts";
 import { COLLECTION_PAGE_SIZE, COLLECTIONS, PRICE_PRESETS } from "@/features/commerce/collections";
 import type { Product } from "@/features/commerce/model";
+import { takeStorefrontRequest } from "@/features/commerce/storefront-startup";
 import { ProductCard } from "./ProductCard";
 import { Comparison } from "./ProductComparison";
 import { PortalDialog } from "./PortalDialog";
@@ -242,10 +243,15 @@ export function CatalogBrowse({
         if (cursor) params.set("cursor", cursor);
         if (price) params.set("max_price", price);
         if (inStock) params.set("in_stock", "true");
-        const response = await fetch(commerceURL(`browse?${params}`, storefront), {
-          credentials: "same-origin",
-          signal: controller.signal,
-        });
+        const url = commerceURL(`browse?${params}`, storefront);
+        const prepared = !attempt ? await takeStorefrontRequest(url) : undefined;
+        if (controller.signal.aborted) return;
+        const response =
+          prepared ??
+          (await fetch(url, {
+            credentials: "same-origin",
+            signal: controller.signal,
+          }));
         const data = await response.json();
         if (controller.signal.aborted) return;
         if (response.status === 409) setCatalogChanged(true);
@@ -260,7 +266,9 @@ export function CatalogBrowse({
         if (!controller.signal.aborted) setLoading(false);
       }
     }
-    void load();
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) void load();
+    });
     return () => controller.abort();
   }, [storefront, selected, price, inStock, cursor, attempt]);
   function turnPage(next: string[]) {
@@ -270,7 +278,8 @@ export function CatalogBrowse({
   function close() {
     setDetail(null);
     setComparing(false);
-    opener.current?.focus();
+    const target = opener.current;
+    requestAnimationFrame(() => target?.focus({ preventScroll: true }));
   }
   return (
     <div className="store-browse">
@@ -373,7 +382,7 @@ export function CatalogBrowse({
               key={product.product_id}
               product={product}
               catalog
-              priority={index === 0}
+              priority={index < 2}
               onDetails={() => {
                 opener.current = document.activeElement as HTMLElement;
                 setDetail(product);

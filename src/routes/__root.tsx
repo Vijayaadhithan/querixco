@@ -13,6 +13,7 @@ import appCss from "../styles.css?url";
 import { PageProgress } from "@/components/PageProgress";
 import { BrandIntro } from "@/components/marketing/BrandIntro";
 import { brandIntroBootstrap } from "@/components/marketing/brand-intro-bootstrap";
+import { storefrontStartupScript } from "@/features/commerce/storefront-startup";
 
 function NotFoundComponent() {
   return (
@@ -135,6 +136,7 @@ function RootShell({ children }: { children: ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: storefrontStartupScript }} />
         <HeadContent />
         <script dangerouslySetInnerHTML={{ __html: brandIntroBootstrap }} />
       </head>

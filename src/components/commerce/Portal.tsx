@@ -271,7 +271,9 @@ export function PortalGate({
         } else setError(e instanceof Error ? e.message : "Unable to check access");
       }
     }
-    void check();
+    queueMicrotask(() => {
+      if (active) void check();
+    });
     const timer = window.setInterval(() => void check(), 30_000);
     const focus = () => void check();
     window.addEventListener("focus", focus);

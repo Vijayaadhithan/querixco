@@ -155,19 +155,22 @@ it("opens demo variants and requests an in-stock collection from the first page"
     root.render(<CatalogBrowse storefront="clothing" onSearch={vi.fn()} disabled={false} />),
   );
   expect(element.querySelector(".product-stock")?.textContent).toBe("In stock");
-  await act(async () => element.querySelector<HTMLButtonElement>(".store-product-title")!.click());
+  const opener = element.querySelector<HTMLButtonElement>(".store-product-title")!;
+  opener.focus();
+  await act(async () => opener.click());
   const dialog = element.querySelector("dialog")!;
   expect(dialog.textContent).toContain("7 available");
   expect(dialog.textContent).toContain("42 historical ratings");
-  await act(async () => {
-    const select = dialog.querySelector("select")!;
-    select.value = "l";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  expect(dialog.querySelector(".product-stock")?.textContent).toBe("Sold out");
   await act(async () =>
-    dialog.querySelector<HTMLButtonElement>('[aria-label="Close product details"]')!.click(),
+    dialog.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click(),
   );
+  expect(dialog.querySelector(".product-stock")?.textContent).toBe("Sold out");
+  await act(async () => {
+    dialog.querySelector<HTMLButtonElement>('[aria-label="Close product details"]')!.focus();
+    dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  });
+  expect(document.activeElement).toBe(opener);
   await act(async () =>
     element.querySelectorAll<HTMLButtonElement>(".store-pagination button")[1].click(),
   );

@@ -1,4 +1,9 @@
-import { useState } from "react";
+import { useId, useState } from "react";
+import {
+  AMAZON_THUMBNAIL,
+  CATALOG_IMAGE_SIZES,
+  catalogImageSources,
+} from "@/features/commerce/storefront-startup";
 import { useShop } from "./ShopContext";
 import { Heart, Check, ImageOff, MessageSquare } from "lucide-react";
 import {
@@ -48,6 +53,7 @@ export function ProductCard({
   const [failed, setFailed] = useState(false);
   const [useOriginal, setUseOriginal] = useState(false);
   const [selectedSku, setSelectedSku] = useState("");
+  const variantGroup = useId();
   const inventory = product.demo_inventory;
   const variants = inventory?.variants ?? [];
   const variant =
@@ -63,11 +69,8 @@ export function ProductCard({
       ? candidate
       : undefined;
   const thumbnail =
-    catalog && !useOriginal
-      ? image?.match(
-          /^(https:\/\/m\.media-amazon\.com\/images\/I\/[\w+-]+)(?:\._[^./]+_)?\.jpe?g$/i,
-        )?.[1]
-      : undefined;
+    (catalog || details) && !useOriginal ? image?.match(AMAZON_THUMBNAIL)?.[1] : undefined;
+  const imageSources = thumbnail ? catalogImageSources(thumbnail) : undefined;
   const facts = ["size", "shoe_size", "department", "material", "color", "scent", "style"]
     .filter((field) => product.attributes[field]?.value != null)
     .slice(0, showFacts ? 2 : 0);
@@ -121,14 +124,14 @@ export function ProductCard({
       <div className={`commerce-product-image${image?.endsWith(".webp") ? " has-photo" : ""}`}>
         {image && !failed ? (
           <img
-            src={thumbnail ? `${thumbnail}._AC_SX384_.jpg` : image}
-            srcSet={
-              thumbnail
-                ? `${thumbnail}._AC_SX384_.jpg 384w, ${thumbnail}._AC_SX640_.jpg 640w`
-                : undefined
-            }
+            src={imageSources?.src ?? image}
+            srcSet={imageSources?.srcSet}
             sizes={
-              thumbnail ? "(max-width: 520px) 46vw, (max-width: 880px) 29vw, 190px" : undefined
+              thumbnail
+                ? details
+                  ? "(max-width: 640px) 86vw, 420px"
+                  : CATALOG_IMAGE_SIZES
+                : undefined
             }
             alt={product.title}
             width={640}
@@ -197,20 +200,23 @@ export function ProductCard({
         {stock && (
           <div className="product-inventory">
             {details && variants.length > 1 && (
-              <label>
-                Variant
-                <select
-                  value={variant?.sku ?? ""}
-                  onChange={(event) => setSelectedSku(event.target.value)}
-                >
-                  {variants.map((item) => (
-                    <option key={item.sku} value={item.sku}>
+              <fieldset className="product-variants">
+                <legend>Variant</legend>
+                {variants.map((item) => (
+                  <label key={item.sku}>
+                    <input
+                      type="radio"
+                      name={variantGroup}
+                      checked={item.sku === variant.sku}
+                      onChange={() => setSelectedSku(item.sku)}
+                    />
+                    <span>
                       {variantLabel(item)}
                       {item.quantity === 0 ? " · Sold out" : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
             )}
             <span
               className="product-stock"
