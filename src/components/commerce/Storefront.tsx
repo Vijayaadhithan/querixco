@@ -5,7 +5,6 @@ import {
   ChevronRight,
   Heart,
   LoaderCircle,
-  MessageCircle,
   Search,
   UserRound,
   X,
@@ -33,11 +32,9 @@ export function StoreHeader({
   account,
   home = false,
   history,
-  assistantOpen = false,
   disabled = false,
   searchBusy = false,
   onSearch,
-  onAssistant,
   onSaved,
 }: {
   storefront?: StorefrontID;
@@ -45,11 +42,9 @@ export function StoreHeader({
   account: ReactNode;
   home?: boolean;
   history?: ReactNode;
-  assistantOpen?: boolean;
   disabled?: boolean;
   searchBusy?: boolean;
   onSearch?: (text: string) => void;
-  onAssistant?: () => void;
   onSaved?: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -137,20 +132,6 @@ export function StoreHeader({
               </a>
             ))}
           </nav>
-          {onAssistant && (
-            <button
-              type="button"
-              className="store-assistant-toggle"
-              id="store-assistant-toggle"
-              onClick={onAssistant}
-              aria-label="Shopping assistant"
-              aria-expanded={assistantOpen}
-              aria-controls="shop-chat"
-            >
-              <MessageCircle size={15} aria-hidden="true" />
-              <span>Shopping assistant</span>
-            </button>
-          )}
         </div>
       </div>
     </header>

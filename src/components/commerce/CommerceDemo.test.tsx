@@ -1043,6 +1043,31 @@ it("starts with browsing and collapsed history, then connects store search to th
   expect(element.querySelectorAll(".shop-results .commerce-product").length).toBeGreaterThan(0);
 });
 
+it("opens Interactive Commerce below the same results and restores focus when closed", async () => {
+  await renderPortal(false);
+  const toggle = button("Interactive Commerce");
+  const results = element.querySelector(".shop-results")!;
+  const scroll = results.querySelector(".shop-results-scroll")!;
+  scroll.scrollTop = 140;
+  expect(results.nextElementSibling?.contains(toggle)).toBe(true);
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  await act(async () => toggle.click());
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(element.querySelector(".shop-results")).toBe(results);
+  expect(scroll.scrollTop).toBe(140);
+  await act(async () =>
+    element.querySelector("textarea")!.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        bubbles: true,
+        key: "Escape",
+      }),
+    ),
+  );
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(toggle);
+  expect(scroll.scrollTop).toBe(140);
+});
+
 it("automatically displays every retrieved card and offers catalog filter values", async () => {
   const products = Array.from({ length: 16 }, (_, index) => ({
     product_id: `amazon:B${String(index + 1).padStart(9, "0")}`,
@@ -1075,9 +1100,9 @@ it("automatically displays every retrieved card and offers catalog filter values
       },
     });
   await renderPortal(false);
-  await act(async () => button("Shopping assistant").click());
+  await act(async () => button("Interactive Commerce").click());
   await submitText(message);
-  expect(element.querySelector(".shop-workspace")?.getAttribute("data-view")).toBe("results");
+  expect(element.querySelector(".shop-workspace")?.getAttribute("data-view")).toBe("chat");
   expect(element.querySelectorAll(".store-search-results .commerce-product")).toHaveLength(16);
   expect(element.textContent).not.toContain("View 16 results");
   expect(element.querySelector(".shop-results-header")?.textContent).toContain("16 results");
@@ -1149,6 +1174,7 @@ it("attaches a product question to its stable ID while showing a human-readable 
     element.querySelector<HTMLButtonElement>(".store-product-question")!.click(),
   );
   expect(element.querySelector(".store-question-context")?.textContent).toContain(product.title);
+  expect(button("Interactive Commerce").getAttribute("aria-expanded")).toBe("true");
   await submitText("What material is it?");
   expect(vi.mocked(client.sendLive).mock.calls[1][0]).toBe(
     `What material is it? (referring to ${product.product_id} in task ${first.commerce.preferences.active_task_id})`,

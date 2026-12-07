@@ -154,6 +154,8 @@ export function CommerceDemo({
   const [streamCommerce, setStreamCommerce] = useState<Commerce | null>(null);
   const [progress, setProgress] = useState("");
   const [showContext, setShowContext] = useState(false);
+  const viewportRoot = useRef<HTMLDivElement>(null);
+  const commerceToggle = useRef<HTMLButtonElement>(null);
   const [workspaceView, setWorkspaceView] = useState<"chat" | "results">(
     storefront ? "results" : "chat",
   );
@@ -194,7 +196,7 @@ export function CommerceDemo({
     lastProductResponse?.id !== closedInspectionId &&
     (lastProductResponse?.commerce?.action === "details" ||
       lastProductResponse?.commerce?.action === "compare" ||
-      lastProductResponse?.commerce?.action === "answer")
+      (!portalUser && lastProductResponse?.commerce?.action === "answer"))
       ? lastProductResponse
       : null;
   const resultHeading =
@@ -218,13 +220,37 @@ export function CommerceDemo({
 
   function returnToChat() {
     setWorkspaceView("chat");
-    requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => {
+      if (!window.matchMedia?.("(pointer: coarse)").matches) {
+        input.current?.focus({ preventScroll: true });
+      }
+    });
   }
   function closeAssistant() {
     setWorkspaceView("results");
     setShowContext(false);
-    document.getElementById("store-assistant-toggle")?.focus({ preventScroll: true });
+    commerceToggle.current?.focus({ preventScroll: true });
   }
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const root = viewportRoot.current;
+    if (!storefront || workspaceView !== "chat" || !viewport || !root) return;
+    // The software keyboard can resize the visible viewport without changing dvh.
+    const fit = () => {
+      if (viewport.scale === 1 && viewport.height < window.innerHeight) {
+        root.style.setProperty("--store-visible-height", `${viewport.height}px`);
+      } else {
+        root.style.removeProperty("--store-visible-height");
+      }
+    };
+    fit();
+    viewport.addEventListener("resize", fit);
+    return () => {
+      viewport.removeEventListener("resize", fit);
+      root.style.removeProperty("--store-visible-height");
+    };
+  }, [storefront, workspaceView]);
+
   // Preserve the displayed choices for each turn, including restored conversations.
   const choicesByTask = new Map<number, Group>();
   const beforeTurn = state.messages.map((message) => {
@@ -260,7 +286,6 @@ export function CommerceDemo({
     setConfirmDelete(false);
     setShowContext(false);
     setResultSort("relevance");
-    setWorkspaceView(storefront ? "results" : "chat");
     setClosedInspectionId(null);
     setQuestion(null);
     if (window.matchMedia?.("(max-width: 899px)").matches) closeHistory();
@@ -340,7 +365,7 @@ export function CommerceDemo({
   }, [storefront, pendingKey]);
   useEffect(() => {
     const el = thread.current;
-    if (!el || !followTail.current) return;
+    if (!el || (storefront && workspaceView !== "chat") || !followTail.current) return;
     if (!busy && landOnReply.current && state.messages.at(-1)?.role === "assistant") {
       landOnReply.current = false;
       const turns = el.querySelectorAll(".chat-turn.assistant");
@@ -356,13 +381,21 @@ export function CommerceDemo({
       }
     }
     el.scrollTo({ top: el.scrollHeight });
-  }, [state.sessionId, state.messages, busy, streamText, streamCommerce]);
+  }, [
+    state.sessionId,
+    state.messages,
+    busy,
+    streamText,
+    streamCommerce,
+    storefront,
+    workspaceView,
+  ]);
   useEffect(() => {
     if (input.current) {
       input.current.style.height = "auto";
       input.current.style.height = `${Math.min(input.current.scrollHeight, 180)}px`;
     }
-  }, [draft]);
+  }, [draft, workspaceView]);
   useEffect(() => () => controller.current?.abort(), []);
   useEffect(() => {
     if (!busy) return;
@@ -573,7 +606,6 @@ export function CommerceDemo({
                   result.commerce.products.length)
               ) {
                 setCatalogView(false);
-                setWorkspaceView("results");
               } else if (
                 storefront &&
                 (result.commerce.action === "clarify" || result.commerce.handoff?.targets.length)
@@ -768,13 +800,13 @@ export function CommerceDemo({
       }}
     >
       <div
+        ref={viewportRoot}
         className={`commerce-app commerce-demo commerce-chat-page${section ? " store-page" : ""}`}
       >
         {section ? (
           <StoreHeader
             storefront={storefront}
             home={Boolean(homeDepartments)}
-            assistantOpen={workspaceView === "chat"}
             history={
               portalUser && (
                 <button
@@ -804,10 +836,8 @@ export function CommerceDemo({
             onSearch={(text) => {
               setCatalogView(false);
               setResultSort("relevance");
-              setWorkspaceView("results");
               void send(text);
             }}
-            onAssistant={workspaceView === "chat" ? closeAssistant : returnToChat}
             onSaved={() => setShowSaved(true)}
           />
         ) : (
@@ -820,7 +850,7 @@ export function CommerceDemo({
         {section && (error || (pending && !busy)) && workspaceView === "results" && (
           <div className="store-notice" role="alert">
             <span>{error || "Your previous request can be recovered."}</span>
-            <button onClick={returnToChat}>Open assistant to recover</button>
+            <button onClick={returnToChat}>Open Interactive Commerce to recover</button>
           </div>
         )}
         <div className="chat-workspace">
@@ -961,9 +991,192 @@ export function CommerceDemo({
               </PortalDialog>
             )}
             <div className={section ? "shop-workspace" : "shop-inline"} data-view={workspaceView}>
+              {section && (
+                <main className="shop-results" id="shop-results" aria-label="Shopping results">
+                  <div className="shop-results-header">
+                    <div>
+                      <h2 ref={resultsHeading} tabIndex={-1}>
+                        {inspection?.commerce?.action === "compare"
+                          ? "Comparison"
+                          : inspection?.commerce?.action === "answer"
+                            ? "Listing evidence"
+                            : inspection
+                              ? "Listing details"
+                              : resultBatch
+                                ? resultHeading || "Search results"
+                                : "Discover"}
+                      </h2>
+                      {resultBatch && !inspection && (
+                        <p>
+                          {resultCount} {resultCount === 1 ? "result" : "results"} · Historical
+                          prices in USD
+                        </p>
+                      )}
+                    </div>
+                    {portalUser && !showCatalog && (
+                      <button
+                        type="button"
+                        className="shop-return-chat"
+                        onClick={() => setCatalogView(true)}
+                      >
+                        Browse collections
+                      </button>
+                    )}
+                    {portalUser && !showCatalog && !inspection && resultCount > 1 && (
+                      <label className="store-result-sort">
+                        Sort by
+                        <select
+                          value={resultSort}
+                          onChange={(event) => setResultSort(event.target.value as ProductSort)}
+                        >
+                          <option value="relevance">Relevance</option>
+                          <option value="price-asc">Price: low to high</option>
+                          <option value="price-desc">Price: high to low</option>
+                        </select>
+                      </label>
+                    )}
+                    {busy && pending && !openingId && (
+                      <span className="shop-results-status" role="status">
+                        <LoaderCircle size={14} className="commerce-spin" />
+                        {provisionalBatch ? "Finishing response" : "Updating results"}
+                      </span>
+                    )}
+                    {replyNeedsAttention && resultCount > 0 && !busy && (
+                      <button type="button" className="shop-return-chat" onClick={returnToChat}>
+                        Reply in chat <ArrowRight size={15} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                  {!catalogView && busy && pending && resultBatch && !provisionalBatch && (
+                    <p className="shop-update-note" role="status">
+                      Showing your previous results while we find your next matches.
+                    </p>
+                  )}
+                  {!catalogView &&
+                    !busy &&
+                    resultCount > 0 &&
+                    lastResponse?.commerce?.action === "clarify" && (
+                      <p className="shop-update-note">
+                        These are your previous results. Check the reply in chat before choosing.
+                      </p>
+                    )}
+                  {!portalUser && !catalogView && mode === "live" && tasks.length > 0 && (
+                    <ShoppingFilters
+                      key={`${state.sessionId}:${state.preferences.active_task_id}:${lastResponse?.id}`}
+                      current={state.preferences}
+                      messages={state.messages}
+                      previous={previousPreferences}
+                      previousEdit={state.messages.at(-2)?.content}
+                      disabled={busy || Boolean(pending)}
+                      onSend={(text) => void send(text)}
+                    />
+                  )}
+                  <div className="shop-results-body">
+                    <div
+                      className="shop-results-scroll"
+                      hidden={Boolean((!showCatalog && inspection) || openingId)}
+                    >
+                      {!showCatalog && resultBatch ? (
+                        <div className={portalUser ? "store-search-results" : undefined}>
+                          {portalUser && tasks.length > 0 && (
+                            <ShoppingFacets
+                              current={state.preferences}
+                              messages={state.messages}
+                              disabled={busy || Boolean(pending)}
+                              onSend={(text) => void send(text)}
+                            />
+                          )}
+                          <AssistantResponse
+                            content={provisionalBatch ? "" : (lastBatch?.content ?? "")}
+                            commerce={resultBatch}
+                            placement="results"
+                            sort={resultSort}
+                            actionable={!provisionalBatch}
+                            sample={mode === "sample"}
+                            disabled={busy || Boolean(pending)}
+                            onSend={(text) => void send(text)}
+                          />
+                        </div>
+                      ) : showCatalog && (portalUser || (initialized && state.sessionId)) ? (
+                        <CatalogBrowse
+                          homeDepartments={homeDepartments}
+                          onResults={
+                            catalogView && (resultBatch || inspection) ? openResults : undefined
+                          }
+                          storefront={storefront!}
+                          disabled={composerDisabled || Boolean(pending)}
+                          onSearch={(text) => {
+                            setCatalogView(false);
+                            returnToChat();
+                            void send(text);
+                          }}
+                        />
+                      ) : (
+                        <div className="store-empty" role="status">
+                          <ShoppingBag size={28} />
+                          <h3>{busy ? "Opening the shop…" : "Let’s get you connected"}</h3>
+                          <p>
+                            {busy
+                              ? "Preparing your shopping session."
+                              : "Open Interactive Commerce to reconnect and browse the catalog."}
+                          </p>
+                          {!busy && (
+                            <button onClick={returnToChat}>Open Interactive Commerce</button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    {!showCatalog && inspection && !openingId && (
+                      <div className="shop-results-scroll shop-inspection" key={inspection.id}>
+                        <button
+                          type="button"
+                          className="shop-result-link"
+                          onClick={() => setClosedInspectionId(inspection.id)}
+                        >
+                          <ArrowRight className="shop-back-arrow" size={15} aria-hidden="true" />{" "}
+                          Back to results
+                        </button>
+                        <AssistantResponse
+                          content={inspection.content}
+                          commerce={inspection.commerce}
+                          placement="results"
+                          previousGroups={latestChoices}
+                          sample={mode === "sample"}
+                          actionable
+                          disabled={busy || Boolean(pending)}
+                          onSend={(text) => void send(text)}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </main>
+              )}
+              {section && (
+                <div className="store-conversation-bar">
+                  <button
+                    ref={commerceToggle}
+                    type="button"
+                    id="store-commerce-toggle"
+                    aria-expanded={workspaceView === "chat"}
+                    aria-controls="shop-chat"
+                    onClick={workspaceView === "chat" ? closeAssistant : returnToChat}
+                  >
+                    <MessageCircle size={16} aria-hidden="true" />
+                    <span>Interactive Commerce</span>
+                    <ChevronDown
+                      size={16}
+                      className="store-conversation-chevron"
+                      aria-hidden="true"
+                    />
+                  </button>
+                </div>
+              )}
               <div
                 className="shop-chat"
                 id={section ? "shop-chat" : undefined}
+                role={section ? "region" : undefined}
+                aria-labelledby={section ? "store-commerce-toggle" : undefined}
+                hidden={Boolean(section && workspaceView === "results")}
                 onKeyDown={(event) => {
                   if (section && event.key === "Escape") {
                     closeAssistant();
@@ -972,18 +1185,6 @@ export function CommerceDemo({
               >
                 {section && (
                   <>
-                    <div className="store-assistant-heading">
-                      <strong>
-                        <MessageCircle size={15} aria-hidden="true" /> Shopping assistant
-                      </strong>
-                      <button
-                        type="button"
-                        aria-label="Close shopping assistant"
-                        onClick={closeAssistant}
-                      >
-                        <X size={16} aria-hidden="true" />
-                      </button>
-                    </div>
                     <div className="store-assistant-tools chat-toolbar-actions">
                       <button
                         aria-expanded={showContext}
@@ -1284,7 +1485,11 @@ export function CommerceDemo({
                         id="commerce-message"
                         value={draft}
                         onChange={(event) => setDraft(event.target.value)}
-                        placeholder="Ask for a product, or tell me what to change…"
+                        placeholder={
+                          section
+                            ? "Ask about products or refine results…"
+                            : "Ask for a product, or tell me what to change…"
+                        }
                         rows={1}
                         maxLength={4000}
                         disabled={composerDisabled}
@@ -1328,164 +1533,6 @@ export function CommerceDemo({
                   </div>
                 </div>
               </div>
-              {section && (
-                <main className="shop-results" id="shop-results" aria-label="Shopping results">
-                  <div className="shop-results-header">
-                    <div>
-                      <h2 ref={resultsHeading} tabIndex={-1}>
-                        {inspection?.commerce?.action === "compare"
-                          ? "Comparison"
-                          : inspection?.commerce?.action === "answer"
-                            ? "Listing evidence"
-                            : inspection
-                              ? "Listing details"
-                              : resultBatch
-                                ? resultHeading || "Search results"
-                                : "Discover"}
-                      </h2>
-                      {resultBatch && !inspection && (
-                        <p>
-                          {resultCount} {resultCount === 1 ? "result" : "results"} · Historical
-                          prices in USD
-                        </p>
-                      )}
-                    </div>
-                    {portalUser && !showCatalog && (
-                      <button
-                        type="button"
-                        className="shop-return-chat"
-                        onClick={() => setCatalogView(true)}
-                      >
-                        Browse collections
-                      </button>
-                    )}
-                    {portalUser && !showCatalog && !inspection && resultCount > 1 && (
-                      <label className="store-result-sort">
-                        Sort by
-                        <select
-                          value={resultSort}
-                          onChange={(event) => setResultSort(event.target.value as ProductSort)}
-                        >
-                          <option value="relevance">Relevance</option>
-                          <option value="price-asc">Price: low to high</option>
-                          <option value="price-desc">Price: high to low</option>
-                        </select>
-                      </label>
-                    )}
-                    {busy && pending && !openingId && (
-                      <span className="shop-results-status" role="status">
-                        <LoaderCircle size={14} className="commerce-spin" />
-                        {provisionalBatch ? "Finishing response" : "Updating results"}
-                      </span>
-                    )}
-                    {replyNeedsAttention && resultCount > 0 && !busy && (
-                      <button type="button" className="shop-return-chat" onClick={returnToChat}>
-                        Reply in chat <ArrowRight size={15} aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                  {!catalogView && busy && pending && resultBatch && !provisionalBatch && (
-                    <p className="shop-update-note" role="status">
-                      Showing your previous results while we find your next matches.
-                    </p>
-                  )}
-                  {!catalogView &&
-                    !busy &&
-                    resultCount > 0 &&
-                    lastResponse?.commerce?.action === "clarify" && (
-                      <p className="shop-update-note">
-                        These are your previous results. Check the reply in chat before choosing.
-                      </p>
-                    )}
-                  {!portalUser && !catalogView && mode === "live" && tasks.length > 0 && (
-                    <ShoppingFilters
-                      key={`${state.sessionId}:${state.preferences.active_task_id}:${lastResponse?.id}`}
-                      current={state.preferences}
-                      messages={state.messages}
-                      previous={previousPreferences}
-                      previousEdit={state.messages.at(-2)?.content}
-                      disabled={busy || Boolean(pending)}
-                      onSend={(text) => void send(text)}
-                    />
-                  )}
-                  <div className="shop-results-body">
-                    <div
-                      className="shop-results-scroll"
-                      hidden={Boolean((!showCatalog && inspection) || openingId)}
-                    >
-                      {!showCatalog && resultBatch ? (
-                        <div className={portalUser ? "store-search-results" : undefined}>
-                          {portalUser && tasks.length > 0 && (
-                            <ShoppingFacets
-                              current={state.preferences}
-                              messages={state.messages}
-                              disabled={busy || Boolean(pending)}
-                              onSend={(text) => void send(text)}
-                            />
-                          )}
-                          <AssistantResponse
-                            content={provisionalBatch ? "" : (lastBatch?.content ?? "")}
-                            commerce={resultBatch}
-                            placement="results"
-                            sort={resultSort}
-                            actionable={!provisionalBatch}
-                            sample={mode === "sample"}
-                            disabled={busy || Boolean(pending)}
-                            onSend={(text) => void send(text)}
-                          />
-                        </div>
-                      ) : showCatalog && (portalUser || (initialized && state.sessionId)) ? (
-                        <CatalogBrowse
-                          homeDepartments={homeDepartments}
-                          onResults={
-                            catalogView && (resultBatch || inspection) ? openResults : undefined
-                          }
-                          storefront={storefront!}
-                          disabled={composerDisabled || Boolean(pending)}
-                          onSearch={(text) => {
-                            setCatalogView(false);
-                            returnToChat();
-                            void send(text);
-                          }}
-                        />
-                      ) : (
-                        <div className="store-empty" role="status">
-                          <ShoppingBag size={28} />
-                          <h3>{busy ? "Opening the shop…" : "Let’s get you connected"}</h3>
-                          <p>
-                            {busy
-                              ? "Preparing your shopping session."
-                              : "Open the assistant to reconnect and browse the catalog."}
-                          </p>
-                          {!busy && <button onClick={returnToChat}>Open assistant</button>}
-                        </div>
-                      )}
-                    </div>
-                    {!showCatalog && inspection && !openingId && (
-                      <div className="shop-results-scroll shop-inspection" key={inspection.id}>
-                        <button
-                          type="button"
-                          className="shop-result-link"
-                          onClick={() => setClosedInspectionId(inspection.id)}
-                        >
-                          <ArrowRight className="shop-back-arrow" size={15} aria-hidden="true" />{" "}
-                          Back to results
-                        </button>
-                        <AssistantResponse
-                          content={inspection.content}
-                          commerce={inspection.commerce}
-                          placement="results"
-                          previousGroups={latestChoices}
-                          sample={mode === "sample"}
-                          actionable
-                          disabled={busy || Boolean(pending)}
-                          onSend={(text) => void send(text)}
-                        />
-                      </div>
-                    )}
-                  </div>
-                </main>
-              )}
             </div>
           </div>
         </div>
