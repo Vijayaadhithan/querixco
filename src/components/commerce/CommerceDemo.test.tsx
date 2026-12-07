@@ -1076,7 +1076,7 @@ it("labels the catalog and previous cards when a shopping request needs a reply"
   expect(element.querySelectorAll(".store-search-results .commerce-product")).toHaveLength(1);
 });
 
-it("opens Interactive Commerce below the same results and restores focus when closed", async () => {
+it("opens Interactive Commerce inside the results and restores focus when closed", async () => {
   await renderPortal(false);
   const toggle = button("Open conversation");
   const composer = element.querySelector("textarea")!;
@@ -1085,7 +1085,8 @@ it("opens Interactive Commerce below the same results and restores focus when cl
   const results = element.querySelector(".shop-results")!;
   const scroll = results.querySelector(".shop-results-scroll")!;
   scroll.scrollTop = 140;
-  expect(results.nextElementSibling?.contains(toggle)).toBe(true);
+  expect(results.querySelector(".shop-results-body + .shop-chat")?.contains(toggle)).toBe(true);
+  expect(composer.closest("main")).toBe(results);
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   await act(async () => toggle.click());
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
@@ -1246,9 +1247,44 @@ it("summarizes plain recommendations without dropping listing cautions or missin
   );
   expect(log.textContent).not.toContain("Inventory is simulated");
   expect(element.querySelectorAll(".shop-results .commerce-product")).toHaveLength(3);
+  await act(async () => button("Collapse conversation").click());
+  expect(element.querySelector(".shop-results .store-reply-preview")?.textContent).toContain(
+    "I found 2 options for shampoo",
+  );
   await submitText("Make the shampoo fragrance-free and find a moisturizer for my skin");
+  expect(element.querySelector(".store-reply-preview")).toBeNull();
   expect(log.textContent).toContain("The listings do not confirm fragrance-free.");
   expect(log.textContent).toContain("Which skin type?");
+});
+
+it("shows a short product answer and keeps the full explanation in a disclosure", async () => {
+  const match = shoeReply(2, "49.99");
+  const content =
+    "The listing calls the upper water-resistant. The sole is made from rubber. " +
+    "A padded collar and removable insole are also listed. " +
+    "The listing does not confirm that the shoes are waterproof.";
+  vi.mocked(client.sendLive)
+    .mockResolvedValueOnce(match)
+    .mockResolvedValueOnce({
+      message_id: 4,
+      reply: content,
+      commerce: { ...match.commerce, action: "answer" },
+    });
+  await renderPortal(false);
+  await submitText("Running shoes");
+  await submitText("Are these waterproof?");
+  const answer = [...element.querySelectorAll(".chat-turn.assistant .chat-response-content")].at(
+    -1,
+  )!;
+  const short = answer.querySelector(":scope > p")!;
+  const details = answer.querySelector("details")!;
+  expect(short.textContent).toContain("The listing calls the upper water-resistant.");
+  expect(short.textContent).toContain("does not confirm that the shoes are waterproof");
+  expect(short.textContent).not.toContain("removable insole");
+  expect(details.open).toBe(false);
+  await act(async () => details.querySelector("summary")!.click());
+  expect(details.open).toBe(true);
+  expect(details.querySelector("p")?.textContent).toBe(content);
 });
 
 it("loads products while the assistant is still restoring chat history", async () => {

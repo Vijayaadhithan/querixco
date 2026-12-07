@@ -103,6 +103,85 @@ function storefrontRecommendation(content: string, groups: Group[], commerce: Co
   return `I found ${new Intl.ListFormat("en-US").format(options)}.`;
 }
 
+const sentenceSegmenter = new Intl.Segmenter("en", { granularity: "sentence" });
+const listingLimit =
+  /partial match|not every listing|not all|unverified|saved results|(?:cannot|can.t|does not|do not|did not|could not|couldn.t) (?:verify|confirm|guarantee|find)|no (?:exact |unseen |confirmed )?match|missing|conflicting|(?:allergy|allergic)|listing[s]? (?:do not|does not|don.t|doesn.t|only)/i;
+
+function replySentences(text: string) {
+  return text
+    .split(/\n+/)
+    .flatMap((line) =>
+      [...sentenceSegmenter.segment(line.replace(/^\s*\d+\.\s+/, ""))]
+        .map(({ segment }) => segment.trim())
+        .filter(Boolean),
+    );
+}
+
+function shortReply(text: string, opening: number) {
+  return replySentences(text)
+    .filter(
+      (sentence, index) =>
+        index < opening ||
+        listingLimit.test(sentence) ||
+        /^(?:Budget|Minimum rating):|^At least [\d,]+ customer ratings/i.test(sentence),
+    )
+    .join(" ");
+}
+
+function ReplyDetails({ text }: { text: string }) {
+  return (
+    <details className="chat-full-response store-reply-details">
+      <summary>Show details</summary>
+      <p className="chat-prose">{text}</p>
+    </details>
+  );
+}
+
+function StorefrontReply({
+  commerce,
+  content,
+  groups,
+  preview,
+}: {
+  commerce?: Commerce | null;
+  content: string;
+  groups: Group[];
+  preview: boolean;
+}) {
+  const text = withoutInventoryNotice(content || groups[0]?.reply || "");
+  const standard = commerce && storefrontRecommendation(content.trim(), groups, commerce);
+  // A question or a required next step should remain readable in full.
+  if (commerce?.action === "clarify") return <p className="chat-prose">{text}</p>;
+  const fallback =
+    commerce?.action === "details"
+      ? `Listing details for ${groups[0]?.products[0]?.title ?? "this option"}.`
+      : commerce?.action === "answer"
+        ? "See the listing evidence for these options."
+        : "";
+  const grouped = commerce?.action === "multi" && groups.length > 1;
+  const summary =
+    standard ||
+    (grouped
+      ? groups
+          .map((group) => {
+            const reply = withoutInventoryNotice(group.reply);
+            const lead = group.action === "clarify" ? reply : shortReply(reply, 1);
+            return lead && (group.query ? `${group.query} · ${lead}` : lead);
+          })
+          .filter(Boolean)
+          .join("\n")
+      : shortReply(text, commerce?.action === "recommend" && groups[0]?.products.length ? 1 : 2)) ||
+    fallback;
+  if (preview) return summary ? <p className="store-reply-preview">{summary}</p> : null;
+  const details = !standard && text && summary.replace(/\s+/g, " ") !== text.replace(/\s+/g, " ");
+  return (
+    <div className="chat-response-content">
+      {summary && <p className="chat-prose">{summary}</p>}
+      {details && <ReplyDetails text={text} />}
+    </div>
+  );
+}
+
 export function AssistantResponse({
   commerce,
   content,
@@ -119,7 +198,7 @@ export function AssistantResponse({
   sample: boolean;
   actionable: boolean;
   previousGroups?: Group[];
-  placement?: "inline" | "chat" | "results";
+  placement?: "inline" | "chat" | "results" | "preview";
   sort?: ProductSort;
   disabled: boolean;
   onSend: (message: string) => void;
@@ -173,25 +252,17 @@ export function AssistantResponse({
         </div>
       </div>
     );
-  if (!groups.some((group) => group.products.length))
-    return <p className="chat-prose">{content}</p>;
-  if (placement === "chat") {
-    const text = (commerce?.groups?.length ? content : groups[0]?.reply || content).trim();
-    const summary =
-      (commerce && storefrontRecommendation(content.trim(), groups, commerce)) ||
-      withoutInventoryNotice(text.split(/(?:^|\n)\s*1\./)[0]);
-    const fallback =
-      commerce?.action === "details"
-        ? `Listing details for ${groups[0]?.products[0]?.title ?? "this option"}.`
-        : commerce?.action === "answer"
-          ? "See the listing evidence for these options."
-          : "";
+  const hasProducts = groups.some((group) => group.products.length);
+  if (placement === "chat" || placement === "preview" || (storefrontResults && !hasProducts))
     return (
-      <div className="chat-response-content">
-        {(summary || fallback) && <p className="chat-prose">{summary || fallback}</p>}
-      </div>
+      <StorefrontReply
+        content={content}
+        commerce={commerce}
+        groups={groups}
+        preview={placement === "preview"}
+      />
     );
-  }
+  if (!hasProducts) return <p className="chat-prose">{content}</p>;
   return (
     <div className="chat-response-content">
       {groups.map((group) => {
@@ -249,6 +320,11 @@ export function AssistantResponse({
               "",
             )
           : intro;
+        const matchNotes = storefrontResults
+          ? replySentences(notice)
+              .filter((sentence) => listingLimit.test(sentence))
+              .join(" ")
+          : notice;
         return (
           <section
             className="chat-product-response"
@@ -257,12 +333,18 @@ export function AssistantResponse({
           >
             {groups.length > 1 && <h3>{group.query || `Task ${group.task_id}`}</h3>}
             {placement === "inline" && <p className="chat-prose">{intro}</p>}
-            {placement === "results" &&
-              /partial match|not every listing|not all|unverified|saved results/i.test(notice) && (
-                <p className="shop-match-notice" role="note">
-                  {notice}
-                </p>
-              )}
+            {placement === "results" && storefrontResults && group.action === "clarify" ? (
+              <p className="shop-match-notice" role="note">
+                {notice}
+              </p>
+            ) : placement === "results" && listingLimit.test(matchNotes) ? (
+              <div className="shop-match-notice" role="note">
+                <p>{matchNotes}</p>
+                {storefrontResults && notice.trim() !== matchNotes && (
+                  <ReplyDetails text={notice.trim()} />
+                )}
+              </div>
+            ) : null}
             {hasResultList && (!storefrontResults || groups.length > 1) && (
               <div className="chat-results-bar">
                 <p className="chat-results-count">
@@ -312,12 +394,16 @@ export function AssistantResponse({
           </section>
         );
       })}
-      {content && (!storefrontResults || commerce?.action !== "recommend") && (
-        <details className="chat-full-response">
-          <summary>Read full listing explanation</summary>
-          <p className="chat-prose">{content}</p>
-        </details>
-      )}
+      {content &&
+        (storefrontResults ? (
+          commerce?.action !== "recommend" &&
+          commerce?.action !== "multi" && <ReplyDetails text={content} />
+        ) : (
+          <details className="chat-full-response">
+            <summary>Read full listing explanation</summary>
+            <p className="chat-prose">{content}</p>
+          </details>
+        ))}
       <p className="chat-evidence-note">
         {sample
           ? "Fictional sample products and prices."

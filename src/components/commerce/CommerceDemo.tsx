@@ -136,6 +136,7 @@ export function CommerceDemo({
   const [question, setQuestion] = useState<ProductQuestion | null>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
   const section = storefront ? STOREFRONTS[storefront] : undefined;
+  const Workspace = section ? "main" : "div";
   const Thread = section ? "div" : "main";
   const pendingKey = PENDING_KEY + (storefront ? `-${storefront}` : "");
   const starters = section
@@ -1011,13 +1012,15 @@ export function CommerceDemo({
                 </div>
               </PortalDialog>
             )}
-            <div
-              className={section ? "shop-workspace" : "shop-inline"}
+            <Workspace
+              className={section ? "shop-workspace shop-results" : "shop-inline"}
+              id={section ? "shop-results" : undefined}
+              aria-label={section ? "Shopping results" : undefined}
               data-view={workspaceView}
               data-chat-expanded={section && expandedConversation ? true : undefined}
             >
               {section && (
-                <main className="shop-results" id="shop-results" aria-label="Shopping results">
+                <>
                   <div className="shop-results-header">
                     <div>
                       <h2 ref={resultsHeading} tabIndex={-1}>
@@ -1172,7 +1175,7 @@ export function CommerceDemo({
                       </div>
                     )}
                   </div>
-                </main>
+                </>
               )}
               <div
                 className="shop-chat"
@@ -1440,6 +1443,24 @@ export function CommerceDemo({
                   </Thread>
                 </div>
                 <div className="chat-composer-dock">
+                  {section &&
+                    workspaceView === "results" &&
+                    !showCatalog &&
+                    !inspection &&
+                    !busy &&
+                    !searchNeedsReply &&
+                    lastBatch &&
+                    lastBatch === lastResponse && (
+                      <AssistantResponse
+                        content={lastBatch.content}
+                        commerce={lastBatch.commerce}
+                        placement="preview"
+                        sample={false}
+                        actionable={false}
+                        disabled
+                        onSend={() => undefined}
+                      />
+                    )}
                   {awayFromBottom && (!section || workspaceView === "chat") && (
                     <button
                       className="chat-jump"
@@ -1629,7 +1650,7 @@ export function CommerceDemo({
                   </div>
                 </div>
               </div>
-            </div>
+            </Workspace>
           </div>
         </div>
       </div>
