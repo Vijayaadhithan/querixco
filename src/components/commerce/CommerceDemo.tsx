@@ -216,6 +216,8 @@ export function CommerceDemo({
           )?.query;
   const resultCount = resultBatch?.products.length ?? 0;
   const showCatalog = catalogView || (!resultBatch && !inspection);
+  const searchNeedsReply =
+    !busy && Boolean(error || pending || lastResponse?.commerce?.action === "clarify");
   const replyNeedsAttention =
     lastResponse && !lastResponse.commerce?.products.length && workspaceView === "results";
 
@@ -1075,14 +1077,12 @@ export function CommerceDemo({
                       Showing your previous results while we find your next matches.
                     </p>
                   )}
-                  {!catalogView &&
-                    !busy &&
-                    resultCount > 0 &&
-                    lastResponse?.commerce?.action === "clarify" && (
-                      <p className="shop-update-note">
-                        These are your previous results. Check the reply in chat before choosing.
-                      </p>
-                    )}
+                  {searchNeedsReply && (showCatalog || resultCount > 0) && (
+                    <p className="shop-update-note" role="status">
+                      {showCatalog ? "Showing the catalog." : "Showing your previous results."}{" "}
+                      Check the latest message in chat to continue your search.
+                    </p>
+                  )}
                   {!portalUser && !catalogView && mode === "live" && tasks.length > 0 && (
                     <ShoppingFilters
                       key={`${state.sessionId}:${state.preferences.active_task_id}:${lastResponse?.id}`}

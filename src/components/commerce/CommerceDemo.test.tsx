@@ -1055,6 +1055,27 @@ it("starts with browsing and collapsed history, then connects store search to th
   expect(element.querySelectorAll(".shop-results .commerce-product").length).toBeGreaterThan(0);
 });
 
+it("labels the catalog and previous cards when a shopping request needs a reply", async () => {
+  const clarify = {
+    message_id: 2,
+    reply: "The catalog counts customer ratings.",
+    commerce: { action: "clarify", products: [], preferences: { tasks: [] } },
+  };
+  vi.mocked(client.sendLive)
+    .mockResolvedValueOnce(clarify)
+    .mockResolvedValueOnce(shoeReply(4, "49.99"))
+    .mockResolvedValueOnce({ ...clarify, message_id: 6 });
+  await renderPortal(false);
+  const resultNote = () => element.querySelector(".shop-results .shop-update-note")?.textContent;
+  await submitText("At least ten written reviews");
+  expect(resultNote()).toContain("Showing the catalog.");
+  await submitText("Cotton shirts");
+  expect(resultNote()).toBeUndefined();
+  await submitText("Only those with at least ten written reviews");
+  expect(resultNote()).toContain("Showing your previous results.");
+  expect(element.querySelectorAll(".store-search-results .commerce-product")).toHaveLength(1);
+});
+
 it("opens Interactive Commerce below the same results and restores focus when closed", async () => {
   await renderPortal(false);
   const toggle = button("Open conversation");
