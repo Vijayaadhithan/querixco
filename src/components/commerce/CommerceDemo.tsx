@@ -6,7 +6,10 @@ import {
   ArrowDown,
   ChevronDown,
   History,
+  Maximize2,
   MessageCircle,
+  Minimize2,
+  MoreHorizontal,
   ShoppingBag,
   LoaderCircle,
   Plus,
@@ -156,6 +159,10 @@ export function CommerceDemo({
   const [showContext, setShowContext] = useState(false);
   const viewportRoot = useRef<HTMLDivElement>(null);
   const commerceToggle = useRef<HTMLButtonElement>(null);
+  const conversationMenu = useRef<HTMLDetailsElement>(null);
+  const menuTrigger = useRef<HTMLElement>(null);
+  const closePreferences = useRef<HTMLButtonElement>(null);
+  const [expandedConversation, setExpandedConversation] = useState(false);
   const [workspaceView, setWorkspaceView] = useState<"chat" | "results">(
     storefront ? "results" : "chat",
   );
@@ -228,13 +235,15 @@ export function CommerceDemo({
   }
   function closeAssistant() {
     setWorkspaceView("results");
+    setExpandedConversation(false);
     setShowContext(false);
+    if (conversationMenu.current) conversationMenu.current.open = false;
     commerceToggle.current?.focus({ preventScroll: true });
   }
   useEffect(() => {
     const viewport = window.visualViewport;
     const root = viewportRoot.current;
-    if (!storefront || workspaceView !== "chat" || !viewport || !root) return;
+    if (!storefront || !viewport || !root) return;
     // The software keyboard can resize the visible viewport without changing dvh.
     const fit = () => {
       if (viewport.scale === 1 && viewport.height < window.innerHeight) {
@@ -249,7 +258,7 @@ export function CommerceDemo({
       viewport.removeEventListener("resize", fit);
       root.style.removeProperty("--store-visible-height");
     };
-  }, [storefront, workspaceView]);
+  }, [storefront]);
 
   // Preserve the displayed choices for each turn, including restored conversations.
   const choicesByTask = new Map<number, Group>();
@@ -395,7 +404,7 @@ export function CommerceDemo({
       input.current.style.height = "auto";
       input.current.style.height = `${Math.min(input.current.scrollHeight, 180)}px`;
     }
-  }, [draft, workspaceView]);
+  }, [draft]);
   useEffect(() => () => controller.current?.abort(), []);
   useEffect(() => {
     if (!busy) return;
@@ -756,11 +765,27 @@ export function CommerceDemo({
       setBusy(false);
     }
   }
+  function submitMessage() {
+    if (composerDisabled || !draft.trim()) return;
+    if (section) setWorkspaceView("chat");
+    void send(draft, undefined, question);
+  }
+
+  function dismissPreferences() {
+    setShowContext(false);
+    if (section) menuTrigger.current?.focus();
+  }
+
+  function dismissConversationMenu() {
+    if (conversationMenu.current) conversationMenu.current.open = false;
+    menuTrigger.current?.focus();
+  }
+
   const savedSearches = showContext && (
     <aside className="chat-context" aria-label="Saved shopping preferences">
       <div>
         <strong>Your saved searches</strong>
-        <button aria-label="Close preferences" onClick={() => setShowContext(false)}>
+        <button ref={closePreferences} aria-label="Close preferences" onClick={dismissPreferences}>
           <X size={17} />
         </button>
       </div>
@@ -847,12 +872,6 @@ export function CommerceDemo({
           />
         )}
         {showSaved && <Shortlist onClose={() => setShowSaved(false)} />}
-        {section && (error || (pending && !busy)) && workspaceView === "results" && (
-          <div className="store-notice" role="alert">
-            <span>{error || "Your previous request can be recovered."}</span>
-            <button onClick={returnToChat}>Open Interactive Commerce to recover</button>
-          </div>
-        )}
         <div className="chat-workspace">
           {portalUser && storefront && showHistory && (
             <ConversationHistory
@@ -990,7 +1009,11 @@ export function CommerceDemo({
                 </div>
               </PortalDialog>
             )}
-            <div className={section ? "shop-workspace" : "shop-inline"} data-view={workspaceView}>
+            <div
+              className={section ? "shop-workspace" : "shop-inline"}
+              data-view={workspaceView}
+              data-chat-expanded={section && expandedConversation ? true : undefined}
+            >
               {section && (
                 <main className="shop-results" id="shop-results" aria-label="Shopping results">
                   <div className="shop-results-header">
@@ -1151,236 +1174,273 @@ export function CommerceDemo({
                   </div>
                 </main>
               )}
-              {section && (
-                <div className="store-conversation-bar">
-                  <button
-                    ref={commerceToggle}
-                    type="button"
-                    id="store-commerce-toggle"
-                    aria-expanded={workspaceView === "chat"}
-                    aria-controls="shop-chat"
-                    onClick={workspaceView === "chat" ? closeAssistant : returnToChat}
-                  >
-                    <MessageCircle size={16} aria-hidden="true" />
-                    <span>Interactive Commerce</span>
-                    <ChevronDown
-                      size={16}
-                      className="store-conversation-chevron"
-                      aria-hidden="true"
-                    />
-                  </button>
-                </div>
-              )}
               <div
                 className="shop-chat"
-                id={section ? "shop-chat" : undefined}
-                role={section ? "region" : undefined}
-                aria-labelledby={section ? "store-commerce-toggle" : undefined}
-                hidden={Boolean(section && workspaceView === "results")}
                 onKeyDown={(event) => {
-                  if (section && event.key === "Escape") {
-                    closeAssistant();
-                  }
+                  if (!section || workspaceView !== "chat" || event.key !== "Escape") return;
+                  event.preventDefault();
+                  if (showContext) dismissPreferences();
+                  else if (conversationMenu.current?.open) dismissConversationMenu();
+                  else closeAssistant();
                 }}
               >
-                {section && (
-                  <>
-                    <div className="store-assistant-tools chat-toolbar-actions">
-                      <button
-                        aria-expanded={showContext}
-                        aria-label="Conversation preferences"
-                        onClick={() => setShowContext(!showContext)}
-                      >
-                        <SlidersHorizontal size={14} aria-hidden="true" />
-                        <span>Saved searches{tasks.length > 0 ? ` · ${tasks.length}` : ""}</span>
-                      </button>
-                      {portalUser && (
-                        <button
-                          className="chat-delete-current"
-                          aria-label="Delete chat"
-                          disabled={busy || !state.messages.length}
-                          onClick={() => setConfirmDelete(true)}
-                        >
-                          <Trash2 size={17} />
-                        </button>
-                      )}
-                      <button
-                        aria-label={section ? "New shopping session" : "New chat"}
-                        disabled={busy}
-                        onClick={() => (portalUser ? void reset(false) : setConfirmDelete(true))}
-                      >
-                        <Plus size={14} aria-hidden="true" />
-                        <span>New chat</span>
-                      </button>
-                    </div>
-                    {savedSearches}
-                  </>
-                )}
-                <Thread
-                  className="chat-thread"
-                  ref={thread}
-                  onScroll={() => {
-                    const element = thread.current;
-                    if (!element) return;
-                    followTail.current =
-                      element.scrollHeight - element.scrollTop - element.clientHeight < 100;
-                    setAwayFromBottom(!followTail.current);
-                  }}
-                  onLoadCapture={() => {
-                    if (followTail.current)
-                      thread.current?.scrollTo({ top: thread.current.scrollHeight });
-                  }}
+                <div
+                  className="chat-conversation-body"
+                  id={section ? "shop-chat" : undefined}
+                  role={section ? "region" : undefined}
+                  aria-labelledby={section ? "store-conversation-title" : undefined}
+                  hidden={Boolean(section && workspaceView === "results")}
                 >
-                  {openingId && (
-                    <div className="chat-opening" role="status">
-                      <LoaderCircle size={18} className="commerce-spin" /> Opening conversation…
-                    </div>
-                  )}
-                  <div
-                    className="chat-feed"
-                    hidden={Boolean(openingId)}
-                    role="log"
-                    aria-label="Shopping conversation"
-                    aria-live="polite"
-                  >
-                    {state.messages.length === 0 && !pending && (
-                      <div className="chat-welcome">
-                        {!section && (
-                          <span className="chat-welcome-mark">
-                            <Brand light markOnly />
-                          </span>
-                        )}
-                        {section ? (
-                          <h2>What are you shopping for?</h2>
-                        ) : (
-                          <h1>What are you looking for?</h1>
-                        )}
-                        <p>
-                          {section
-                            ? "Tell me what you need or choose a search below."
-                            : "Tell me what matters to you. We’ll find a few good options together."}
-                        </p>
-                        <div className="chat-starters">
-                          {starters.map((starter) => (
+                  {section && (
+                    <div className="store-chat-header">
+                      <h2 id="store-conversation-title">Interactive Commerce</h2>
+                      <details
+                        className="store-chat-menu"
+                        ref={conversationMenu}
+                        onBlur={(event) => {
+                          if (!event.currentTarget.contains(event.relatedTarget)) {
+                            event.currentTarget.open = false;
+                          }
+                        }}
+                      >
+                        <summary
+                          ref={menuTrigger}
+                          aria-label="Conversation options"
+                          title="Conversation options"
+                        >
+                          <MoreHorizontal size={18} aria-hidden="true" />
+                        </summary>
+                        <div className="store-chat-menu-items">
+                          <button
+                            type="button"
+                            aria-expanded={showContext}
+                            onClick={() => {
+                              dismissConversationMenu();
+                              setShowContext(!showContext);
+                              if (!showContext)
+                                requestAnimationFrame(() => closePreferences.current?.focus());
+                            }}
+                          >
+                            <SlidersHorizontal size={15} aria-hidden="true" />
+                            Saved searches{tasks.length > 0 ? ` · ${tasks.length}` : ""}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              dismissConversationMenu();
+                              void reset(false);
+                            }}
+                          >
+                            <Plus size={15} aria-hidden="true" />
+                            New chat
+                          </button>
+                          {portalUser && (
                             <button
-                              key={starter.text}
-                              disabled={busy}
-                              onClick={() => void send(starter.text)}
+                              type="button"
+                              aria-label="Delete chat"
+                              disabled={busy || !state.messages.length}
+                              onClick={() => {
+                                dismissConversationMenu();
+                                setConfirmDelete(true);
+                              }}
                             >
-                              {!section && <small>{starter.kind} · Send example</small>}
-                              <strong>{starter.label}</strong>
-                              {section && <ArrowRight size={15} aria-hidden="true" />}
-                              {starter.label !== starter.text && (
-                                <span>
-                                  {starter.text}
-                                  <ArrowRight size={14} />
-                                </span>
-                              )}
+                              <Trash2 size={15} aria-hidden="true" />
+                              Delete chat
                             </button>
-                          ))}
-                        </div>
-                        {catalog && mode === "live" && (
-                          <small>
-                            Explore {catalog.product_count.toLocaleString()} products in your
-                            catalog
-                          </small>
-                        )}
-                      </div>
-                    )}
-                    {state.messages.map((message, index) => (
-                      <article key={message.id} className={`chat-turn ${message.role}`}>
-                        <div className="chat-speaker">
-                          {message.role === "user" ? (
-                            "You"
-                          ) : (
-                            <>
-                              <span className="chat-avatar">
-                                <Brand light markOnly />
-                              </span>{" "}
-                              Querix
-                            </>
                           )}
                         </div>
-                        {message.role === "user" ? (
-                          <p className="chat-user-bubble">
-                            {shopperMessage(message.content, beforeTurn[index])}
+                      </details>
+                      <button
+                        type="button"
+                        className="store-chat-size"
+                        aria-label={
+                          expandedConversation
+                            ? "Reduce conversation height"
+                            : "Expand conversation height"
+                        }
+                        title={
+                          expandedConversation
+                            ? "Reduce conversation height"
+                            : "Expand conversation height"
+                        }
+                        onClick={() => setExpandedConversation(!expandedConversation)}
+                      >
+                        {expandedConversation ? (
+                          <Minimize2 size={16} aria-hidden="true" />
+                        ) : (
+                          <Maximize2 size={16} aria-hidden="true" />
+                        )}
+                      </button>
+                    </div>
+                  )}
+                  {section && savedSearches}
+                  <Thread
+                    className="chat-thread"
+                    ref={thread}
+                    onScroll={() => {
+                      const element = thread.current;
+                      if (!element) return;
+                      followTail.current =
+                        element.scrollHeight - element.scrollTop - element.clientHeight < 100;
+                      setAwayFromBottom(!followTail.current);
+                    }}
+                    onLoadCapture={() => {
+                      if (followTail.current)
+                        thread.current?.scrollTo({ top: thread.current.scrollHeight });
+                    }}
+                  >
+                    {openingId && (
+                      <div className="chat-opening" role="status">
+                        <LoaderCircle size={18} className="commerce-spin" /> Opening conversation…
+                      </div>
+                    )}
+                    <div
+                      className="chat-feed"
+                      hidden={Boolean(openingId)}
+                      role="log"
+                      aria-label="Shopping conversation"
+                      aria-live="polite"
+                    >
+                      {state.messages.length === 0 && !pending && (
+                        <div className="chat-welcome">
+                          {!section && (
+                            <span className="chat-welcome-mark">
+                              <Brand light markOnly />
+                            </span>
+                          )}
+                          {section ? (
+                            <h2>What are you shopping for?</h2>
+                          ) : (
+                            <h1>What are you looking for?</h1>
+                          )}
+                          <p>
+                            {section
+                              ? "Tell me what you need or choose a search below."
+                              : "Tell me what matters to you. We’ll find a few good options together."}
                           </p>
-                        ) : message.superseded ? (
-                          <details className="chat-full-response">
-                            <summary>Earlier response</summary>
+                          <div className="chat-starters">
+                            {starters.map((starter) => (
+                              <button
+                                key={starter.text}
+                                disabled={busy}
+                                onClick={() => void send(starter.text)}
+                              >
+                                {!section && <small>{starter.kind} · Send example</small>}
+                                <strong>{starter.label}</strong>
+                                {section && <ArrowRight size={15} aria-hidden="true" />}
+                                {starter.label !== starter.text && (
+                                  <span>
+                                    {starter.text}
+                                    <ArrowRight size={14} />
+                                  </span>
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                          {catalog && mode === "live" && (
+                            <small>
+                              Explore {catalog.product_count.toLocaleString()} products in your
+                              catalog
+                            </small>
+                          )}
+                        </div>
+                      )}
+                      {state.messages.map((message, index) => (
+                        <article key={message.id} className={`chat-turn ${message.role}`}>
+                          <div className="chat-speaker">
+                            {message.role === "user" ? (
+                              "You"
+                            ) : (
+                              <>
+                                <span className="chat-avatar">
+                                  <Brand light markOnly />
+                                </span>{" "}
+                                Querix
+                              </>
+                            )}
+                          </div>
+                          {message.role === "user" ? (
+                            <p className="chat-user-bubble">
+                              {shopperMessage(message.content, beforeTurn[index])}
+                            </p>
+                          ) : message.superseded ? (
+                            <details className="chat-full-response">
+                              <summary>Earlier response</summary>
+                              <AssistantResponse
+                                content={message.content}
+                                commerce={message.commerce}
+                                placement={section ? "chat" : "inline"}
+                                sample={false}
+                                actionable={false}
+                                disabled
+                                onSend={() => undefined}
+                              />
+                            </details>
+                          ) : (
                             <AssistantResponse
-                              content={message.content}
                               commerce={message.commerce}
+                              content={message.content}
+                              sample={mode === "sample"}
+                              previousGroups={beforeTurn[index]}
+                              placement={section ? "chat" : "inline"}
+                              actionable={message === lastResponse}
+                              disabled={busy || Boolean(pending)}
+                              onSend={(text) => void send(text)}
+                            />
+                          )}
+                        </article>
+                      ))}
+                      {pending && (
+                        <article className="chat-turn user">
+                          <div className="chat-speaker">You</div>
+                          <p className="chat-user-bubble">
+                            {shopperMessage(pending.message, latestChoices)}
+                          </p>
+                        </article>
+                      )}
+                      {pending?.following?.map((item) => (
+                        <article key={item.key} className="chat-turn user">
+                          <div className="chat-speaker">You · Queued</div>
+                          <p className="chat-user-bubble">
+                            {shopperMessage(item.message, latestChoices)}
+                          </p>
+                        </article>
+                      ))}
+                      {busy && !openingId && (pending || !initialized) && (
+                        <article className="chat-turn assistant chat-incoming">
+                          <div className="chat-speaker">
+                            <span className="chat-avatar">
+                              <Brand light markOnly />
+                            </span>{" "}
+                            Querix
+                          </div>
+                          {streamText || streamCommerce ? (
+                            <AssistantResponse
+                              content={streamText}
+                              commerce={streamCommerce}
                               placement={section ? "chat" : "inline"}
                               sample={false}
                               actionable={false}
                               disabled
                               onSend={() => undefined}
                             />
-                          </details>
-                        ) : (
-                          <AssistantResponse
-                            commerce={message.commerce}
-                            content={message.content}
-                            sample={mode === "sample"}
-                            previousGroups={beforeTurn[index]}
-                            placement={section ? "chat" : "inline"}
-                            actionable={message === lastResponse}
-                            disabled={busy || Boolean(pending)}
-                            onSend={(text) => void send(text)}
-                          />
-                        )}
-                      </article>
-                    ))}
-                    {pending && (
-                      <article className="chat-turn user">
-                        <div className="chat-speaker">You</div>
-                        <p className="chat-user-bubble">
-                          {shopperMessage(pending.message, latestChoices)}
-                        </p>
-                      </article>
-                    )}
-                    {pending?.following?.map((item) => (
-                      <article key={item.key} className="chat-turn user">
-                        <div className="chat-speaker">You · Queued</div>
-                        <p className="chat-user-bubble">
-                          {shopperMessage(item.message, latestChoices)}
-                        </p>
-                      </article>
-                    ))}
-                    {busy && !openingId && (pending || !initialized) && (
-                      <article className="chat-turn assistant chat-incoming">
-                        <div className="chat-speaker">
-                          <span className="chat-avatar">
-                            <Brand light markOnly />
-                          </span>{" "}
-                          Querix
-                        </div>
-                        {streamText || streamCommerce ? (
-                          <AssistantResponse
-                            content={streamText}
-                            commerce={streamCommerce}
-                            placement={section ? "chat" : "inline"}
-                            sample={false}
-                            actionable={false}
-                            disabled
-                            onSend={() => undefined}
-                          />
-                        ) : (
-                          <div className="chat-progress" role="status">
-                            <LoaderCircle size={15} className="commerce-spin" />
-                            {pending?.following?.length
-                              ? "Your follow-up is queued."
-                              : progress || "Connecting to your conversation…"}
-                            {elapsed > 0 && <span>{elapsed}s</span>}
-                          </div>
-                        )}
-                      </article>
-                    )}
-                  </div>
-                </Thread>
+                          ) : (
+                            <div className="chat-progress" role="status">
+                              <LoaderCircle size={15} className="commerce-spin" />
+                              {pending?.following?.length
+                                ? "Your follow-up is queued."
+                                : progress || "Connecting to your conversation…"}
+                              {elapsed > 0 && <span>{elapsed}s</span>}
+                            </div>
+                          )}
+                        </article>
+                      )}
+                    </div>
+                  </Thread>
+                </div>
                 <div className="chat-composer-dock">
-                  {awayFromBottom && (
+                  {awayFromBottom && (!section || workspaceView === "chat") && (
                     <button
                       className="chat-jump"
                       aria-label="Jump to latest message"
@@ -1443,7 +1503,10 @@ export function CommerceDemo({
                         {pending && (
                           <button
                             disabled={busy}
-                            onClick={() => void send(pending.message, pending)}
+                            onClick={() => {
+                              if (section) setWorkspaceView("chat");
+                              void send(pending.message, pending);
+                            }}
                           >
                             <RotateCcw size={13} /> Retry same message
                           </button>
@@ -1454,7 +1517,12 @@ export function CommerceDemo({
                       <div className="commerce-error">
                         An earlier message may have completed: “
                         {shopperMessage(pending.message, latestChoices)}”
-                        <button onClick={() => void send(pending.message, pending)}>
+                        <button
+                          onClick={() => {
+                            if (section) setWorkspaceView("chat");
+                            void send(pending.message, pending);
+                          }}
+                        >
                           <RotateCcw size={13} /> Recover response
                         </button>
                       </div>
@@ -1474,9 +1542,35 @@ export function CommerceDemo({
                     <form
                       onSubmit={(event) => {
                         event.preventDefault();
-                        void send(draft, undefined, question);
+                        submitMessage();
                       }}
                     >
+                      {section && (
+                        <button
+                          ref={commerceToggle}
+                          className="store-chat-toggle"
+                          type="button"
+                          aria-label={
+                            workspaceView === "chat" ? "Collapse conversation" : "Open conversation"
+                          }
+                          title={
+                            workspaceView === "chat" ? "Collapse conversation" : "Open conversation"
+                          }
+                          aria-expanded={workspaceView === "chat"}
+                          aria-controls="shop-chat"
+                          onClick={
+                            workspaceView === "chat"
+                              ? closeAssistant
+                              : () => setWorkspaceView("chat")
+                          }
+                        >
+                          {workspaceView === "chat" ? (
+                            <ChevronDown size={18} aria-hidden="true" />
+                          ) : (
+                            <MessageCircle size={18} aria-hidden="true" />
+                          )}
+                        </button>
+                      )}
                       <label htmlFor="commerce-message" className="commerce-sr-only">
                         Your shopping message
                       </label>
@@ -1487,7 +1581,7 @@ export function CommerceDemo({
                         onChange={(event) => setDraft(event.target.value)}
                         placeholder={
                           section
-                            ? "Ask about products or refine results…"
+                            ? "Ask Querix about these results…"
                             : "Ask for a product, or tell me what to change…"
                         }
                         rows={1}
@@ -1500,7 +1594,7 @@ export function CommerceDemo({
                             !event.nativeEvent.isComposing
                           ) {
                             event.preventDefault();
-                            void send(draft, undefined, question);
+                            submitMessage();
                           }
                         }}
                       />
@@ -1523,12 +1617,14 @@ export function CommerceDemo({
                         </button>
                       )}
                     </form>
-                    <p>
-                      {mode === "sample"
-                        ? "Sample chat saved in this browser for 24 hours."
-                        : "Historical prices. Listing details can be incomplete."}{" "}
-                      <span>↵ Send</span>
-                    </p>
+                    {!section && (
+                      <p>
+                        {mode === "sample"
+                          ? "Sample chat saved in this browser for 24 hours."
+                          : "Historical prices. Listing details can be incomplete."}{" "}
+                        <span>↵ Send</span>
+                      </p>
+                    )}
                     {storageNote && <p role="status">{storageNote}</p>}
                   </div>
                 </div>

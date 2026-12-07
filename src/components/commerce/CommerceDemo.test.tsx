@@ -245,6 +245,18 @@ function button(label: string) {
   if (!match) throw new Error(`Button not found: ${label}`);
   return match;
 }
+async function chooseConversationOption(label: string) {
+  const toggle = element.querySelector<HTMLButtonElement>(".store-chat-toggle")!;
+  if (toggle.getAttribute("aria-expanded") === "false") {
+    await act(async () => toggle.click());
+  }
+  const menu = element.querySelector<HTMLDetailsElement>(".store-chat-menu")!;
+  await act(async () => menu.querySelector("summary")!.click());
+  expect(menu.open).toBe(true);
+  await act(async () => button(label).click());
+  expect(menu.open).toBe(false);
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (error: Error) => void;
@@ -351,10 +363,10 @@ it("switches chats once, clears temporary UI and scrolls even for equal message 
   const opening = deferred<unknown>();
   vi.mocked(client.openLive).mockReturnValueOnce(opening.promise);
   await renderPortal();
-  await act(async () => {
-    button("Conversation preferences").click();
-    element.querySelector(".chat-thread")!.dispatchEvent(new Event("scroll", { bubbles: true }));
-  });
+  await chooseConversationOption("Saved searches");
+  await act(async () =>
+    element.querySelector(".chat-thread")!.dispatchEvent(new Event("scroll", { bubbles: true })),
+  );
   const scroll = vi.mocked(HTMLElement.prototype.scrollTo).mock.calls.length;
   await act(async () => {
     button("Open chat: Chat other").click();
@@ -380,7 +392,7 @@ it("ignores history responses from before a chat transition", async () => {
     .mockResolvedValue({ conversations: [savedChat("fresh")] });
   await renderPortal();
   vi.mocked(client.connectLive).mockResolvedValueOnce(restoredChat("new"));
-  await act(async () => button("New shopping session").click());
+  await chooseConversationOption("New chat");
   await act(async () => stale.resolve({ conversations: [savedChat("stale")] }));
   expect(element.textContent).not.toContain("Chat stale");
   expect(button("Open chat: Chat fresh")).toBeTruthy();
@@ -402,14 +414,14 @@ it("refreshes history after sending, starting a chat and confirmed deletion", as
   await act(async () => starter.click());
   expect(button("Open chat: Cotton shirt").getAttribute("aria-current")).toBe("true");
   vi.mocked(client.connectLive).mockResolvedValue(restoredChat("new"));
-  await act(async () => button("New shopping session").click());
+  await chooseConversationOption("New chat");
   expect(client.newLive).toHaveBeenCalledTimes(1);
-  await act(async () => button("Delete chat").click());
+  await chooseConversationOption("Delete chat");
   expect(client.deleteLive).not.toHaveBeenCalled();
   expect(element.querySelector("dialog")?.open).toBe(true);
   await act(async () => button("Keep conversation").click());
   expect(client.deleteLive).not.toHaveBeenCalled();
-  await act(async () => button("Delete chat").click());
+  await chooseConversationOption("Delete chat");
   vi.mocked(client.listLive).mockResolvedValue({ conversations: [] });
   vi.mocked(client.connectLive).mockResolvedValue({
     sessionId: "empty",
@@ -503,7 +515,7 @@ it("keeps a conversation from an older page visible and selected after opening i
 
 it("keeps repeated New chat clicks local while the current chat is empty", async () => {
   await renderPortal();
-  for (let i = 0; i < 4; i++) await act(async () => button("New shopping session").click());
+  for (let i = 0; i < 4; i++) await chooseConversationOption("New chat");
   expect(client.newLive).not.toHaveBeenCalled();
   expect(client.startLive).not.toHaveBeenCalled();
   expect(client.connectLive).toHaveBeenCalledTimes(1);
@@ -566,7 +578,7 @@ it("deletes the active saved chat into an unsaved draft without creating a repla
   vi.mocked(client.listLive).mockResolvedValue({ conversations: [] });
   await act(async () => element.querySelector<HTMLButtonElement>("dialog .portal-danger")!.click());
   expect(element.querySelector(".chat-welcome")).not.toBeNull();
-  await act(async () => button("New shopping session").click());
+  await chooseConversationOption("New chat");
   expect(client.startLive).not.toHaveBeenCalled();
   expect(client.newLive).not.toHaveBeenCalled();
   expect(client.deleteLive).not.toHaveBeenCalled();
@@ -920,11 +932,11 @@ it("opens and archives saved searches using their stable task IDs", async () => 
     commerce: { action: "preferences", products: [], preferences },
   });
   await act(async () => root.render(<CommerceDemo storefront="clothing" />));
-  await act(async () => button("Conversation preferences").click());
+  await chooseConversationOption("Saved searches · 1");
   expect(element.querySelector(".saved-search-archive")?.textContent).toContain("jacket");
   await act(async () => button("Archive search for shirt").click());
   expect(vi.mocked(client.sendLive).mock.calls[0][0]).toBe("Archive task 7");
-  await act(async () => button("Conversation preferences").click());
+  await chooseConversationOption("Saved searches · 1");
   await act(async () =>
     element.querySelector<HTMLButtonElement>(".saved-search-archive button")!.click(),
   );
@@ -1045,7 +1057,10 @@ it("starts with browsing and collapsed history, then connects store search to th
 
 it("opens Interactive Commerce below the same results and restores focus when closed", async () => {
   await renderPortal(false);
-  const toggle = button("Interactive Commerce");
+  const toggle = button("Open conversation");
+  const composer = element.querySelector("textarea")!;
+  expect(composer.closest("[hidden]")).toBeNull();
+  expect(composer.disabled).toBe(false);
   const results = element.querySelector(".shop-results")!;
   const scroll = results.querySelector(".shop-results-scroll")!;
   scroll.scrollTop = 140;
@@ -1055,8 +1070,10 @@ it("opens Interactive Commerce below the same results and restores focus when cl
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
   expect(element.querySelector(".shop-results")).toBe(results);
   expect(scroll.scrollTop).toBe(140);
+  await act(async () => button("Expand conversation height").click());
+  expect(element.querySelector(".shop-workspace")?.getAttribute("data-chat-expanded")).toBe("true");
   await act(async () =>
-    element.querySelector("textarea")!.dispatchEvent(
+    composer.dispatchEvent(
       new KeyboardEvent("keydown", {
         bubbles: true,
         key: "Escape",
@@ -1066,6 +1083,8 @@ it("opens Interactive Commerce below the same results and restores focus when cl
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   expect(document.activeElement).toBe(toggle);
   expect(scroll.scrollTop).toBe(140);
+  expect(element.querySelector("textarea")).toBe(composer);
+  expect(composer.closest("[hidden]")).toBeNull();
 });
 
 it("automatically displays every retrieved card and offers catalog filter values", async () => {
@@ -1100,7 +1119,7 @@ it("automatically displays every retrieved card and offers catalog filter values
       },
     });
   await renderPortal(false);
-  await act(async () => button("Interactive Commerce").click());
+  expect(element.querySelector(".shop-workspace")?.getAttribute("data-view")).toBe("results");
   await submitText(message);
   expect(element.querySelector(".shop-workspace")?.getAttribute("data-view")).toBe("chat");
   expect(element.querySelectorAll(".store-search-results .commerce-product")).toHaveLength(16);
@@ -1148,6 +1167,69 @@ it("automatically displays every retrieved card and offers catalog filter values
   expect(colorOptions()).toEqual(["", "Blue", "White"]);
 });
 
+it("summarizes plain recommendations without dropping listing cautions or missing items", async () => {
+  const products = SAMPLE_PRODUCTS.slice(0, 3);
+  const preferences = {
+    active_task_id: 2,
+    tasks: [
+      { id: 1, query: "shampoo", filters: { max_price: "14.99" } },
+      { id: 2, query: "moisturizer", filters: { max_price: "24.99" } },
+    ],
+  };
+  const groups = [
+    {
+      task_id: 1,
+      query: "shampoo",
+      action: "recommend",
+      reply:
+        "Here are 2 options for shampoo. Budget: up to $14.99.\nPrices are historical USD. Inventory is simulated.",
+      products: products.slice(0, 2),
+    },
+    {
+      task_id: 2,
+      query: "moisturizer",
+      action: "recommend",
+      reply:
+        "Here is 1 option for moisturizer. Budget: up to $24.99.\nPrices are historical USD. Inventory is simulated.",
+      products: products.slice(2),
+    },
+  ];
+  const reply = (id: number, matches: typeof groups) => ({
+    message_id: id,
+    reply: matches
+      .map((group) => `Task ${group.task_id} — ${group.query}\n${group.reply}`)
+      .join("\n\n"),
+    commerce: {
+      action: "multi",
+      products: matches.flatMap((group) => group.products),
+      groups: matches,
+      preferences,
+    },
+  });
+  vi.mocked(client.sendLive)
+    .mockResolvedValueOnce(reply(2, groups))
+    .mockResolvedValueOnce(
+      reply(4, [
+        {
+          ...groups[0],
+          reply: "These are partial matches. The listings do not confirm fragrance-free.",
+        },
+        { ...groups[1], action: "clarify", reply: "Which skin type?", products: [] },
+      ]),
+    );
+  await act(async () => root.render(<CommerceDemo storefront="beauty" />));
+  await submitText("Shampoo under $15 and moisturizer under $25");
+  const log = element.querySelector(".chat-feed")!;
+  expect(log.textContent).toContain(
+    "I found 2 options for shampoo up to $14.99 and 1 option for moisturizer up to $24.99.",
+  );
+  expect(log.textContent).not.toContain("Inventory is simulated");
+  expect(element.querySelectorAll(".shop-results .commerce-product")).toHaveLength(3);
+  await submitText("Make the shampoo fragrance-free and find a moisturizer for my skin");
+  expect(log.textContent).toContain("The listings do not confirm fragrance-free.");
+  expect(log.textContent).toContain("Which skin type?");
+});
+
 it("loads products while the assistant is still restoring chat history", async () => {
   const history = deferred<Conversation>();
   vi.mocked(client.connectLive).mockReturnValueOnce(history.promise);
@@ -1174,7 +1256,7 @@ it("attaches a product question to its stable ID while showing a human-readable 
     element.querySelector<HTMLButtonElement>(".store-product-question")!.click(),
   );
   expect(element.querySelector(".store-question-context")?.textContent).toContain(product.title);
-  expect(button("Interactive Commerce").getAttribute("aria-expanded")).toBe("true");
+  expect(button("Collapse conversation").getAttribute("aria-expanded")).toBe("true");
   await submitText("What material is it?");
   expect(vi.mocked(client.sendLive).mock.calls[1][0]).toBe(
     `What material is it? (referring to ${product.product_id} in task ${first.commerce.preferences.active_task_id})`,

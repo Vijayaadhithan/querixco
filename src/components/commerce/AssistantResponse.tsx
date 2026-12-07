@@ -69,6 +69,40 @@ function MoreResults({
   );
 }
 
+function withoutInventoryNotice(text: string) {
+  return text
+    .replace(
+      /^Prices are historical USD\. (?:Stock is unverified|Inventory is simulated)\.[ \t]*$/gm,
+      "",
+    )
+    .trim();
+}
+
+function storefrontRecommendation(content: string, groups: Group[], commerce: Commerce) {
+  const groupedReply = groups
+    .map((group) => `Task ${group.task_id} — ${group.query || "Product request"}\n${group.reply}`)
+    .join("\n\n");
+  const guidance =
+    "\n\nName the product or task number when asking for changes, more options, or product details.";
+  if (groups.length > 1 && content !== groupedReply && content !== groupedReply + guidance) {
+    return null;
+  }
+  const options: string[] = [];
+  for (const group of groups) {
+    if (group.action !== "recommend" || !group.query || !group.products.length) return null;
+    const count = group.products.length;
+    const label = count === 1 ? "option" : "options";
+    const max = commerce.preferences.tasks.find((task) => task.id === group.task_id)?.filters
+      .max_price;
+    const budget = max != null && Number.isFinite(Number(max)) ? `$${Number(max).toFixed(2)}` : "";
+    const reply = withoutInventoryNotice(groups.length === 1 ? content : group.reply);
+    const opening = `Here ${count === 1 ? "is" : "are"} ${count} ${label} for ${group.query}.`;
+    if (reply !== opening + (budget ? ` Budget: up to ${budget}.` : "")) return null;
+    options.push(`${count} ${label} for ${group.query}${budget ? ` up to ${budget}` : ""}`);
+  }
+  return `I found ${new Intl.ListFormat("en-US").format(options)}.`;
+}
+
 export function AssistantResponse({
   commerce,
   content,
@@ -143,7 +177,9 @@ export function AssistantResponse({
     return <p className="chat-prose">{content}</p>;
   if (placement === "chat") {
     const text = (commerce?.groups?.length ? content : groups[0]?.reply || content).trim();
-    const summary = text.split(/(?:^|\n)\s*1\./)[0].trim();
+    const summary =
+      (commerce && storefrontRecommendation(content.trim(), groups, commerce)) ||
+      withoutInventoryNotice(text.split(/(?:^|\n)\s*1\./)[0]);
     const fallback =
       commerce?.action === "details"
         ? `Listing details for ${groups[0]?.products[0]?.title ?? "this option"}.`
