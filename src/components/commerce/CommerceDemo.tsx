@@ -189,6 +189,7 @@ export function CommerceDemo({
 
   const input = useRef<HTMLTextAreaElement>(null);
   const resultsHeading = useRef<HTMLHeadingElement>(null);
+  const focusResultsHeading = useRef(false);
   const resultsScroll = useRef<HTMLDivElement>(null);
   const resultPositions = useRef(new Map<string, number>());
   const newestFirst = [...state.messages].reverse();
@@ -261,8 +262,8 @@ export function CommerceDemo({
 
   function openResults() {
     rememberResultPosition();
+    focusResultsHeading.current = true;
     setCatalogView(false);
-    requestAnimationFrame(() => resultsHeading.current?.focus({ preventScroll: true }));
   }
 
   function chooseResultGroup(taskId: number | null) {
@@ -273,6 +274,10 @@ export function CommerceDemo({
   useLayoutEffect(() => {
     if (resultsScroll.current && workspaceView === "results" && !resultsScroll.current.hidden)
       resultsScroll.current.scrollTop = resultPositions.current.get(resultView) ?? 0;
+    if (focusResultsHeading.current) {
+      focusResultsHeading.current = false;
+      resultsHeading.current?.focus({ preventScroll: true });
+    }
   }, [resultView, openingId, inspection?.id, workspaceView]);
 
   function focusComposer() {

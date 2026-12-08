@@ -1357,7 +1357,17 @@ it("keeps the Beauty conversation connected to its result groups and restores th
   expect(navigation.contains(button("Back to search results"))).toBe(true);
   expect(navigation.querySelector("summary[aria-label='Conversation options']")).not.toBeNull();
   expect(navigation.contains(button("Expand conversation"))).toBe(true);
-  await act(async () => button("Back to search results").click());
+  vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+  try {
+    await act(async () => button("Back to search results").click());
+    expect(document.activeElement).toBe(element.querySelector(".store-search-heading h2"));
+    const input = element.querySelector("textarea")!;
+    input.focus();
+    await act(async () => vi.advanceTimersToNextFrame());
+    expect(document.activeElement).toBe(input);
+  } finally {
+    vi.useRealTimers();
+  }
   expect(scroll.scrollTop).toBe(120);
   expect(element.querySelector(".shop-workspace")?.getAttribute("data-view")).toBe("results");
   await act(async () => button("Browse collections").click());
