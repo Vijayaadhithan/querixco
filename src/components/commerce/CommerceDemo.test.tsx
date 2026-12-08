@@ -511,7 +511,24 @@ it("keeps a conversation from an older page visible and selected after opening i
 
 it("keeps repeated New chat clicks local while the current chat is empty", async () => {
   await renderPortal();
-  for (let i = 0; i < 4; i++) await chooseConversationOption("New chat");
+  const menu = element.querySelector<HTMLDetailsElement>(".shop-results-header .store-chat-menu")!;
+  const summary = menu.querySelector("summary")!;
+  vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+  try {
+    for (let i = 0; i < 4; i++) {
+      await act(async () => {
+        summary.focus();
+        summary.click();
+        // A pending focus change must leave the reopened menu open.
+        vi.advanceTimersToNextFrame();
+      });
+      expect(menu.open).toBe(true);
+      await act(async () => button("New chat").click());
+      expect(menu.open).toBe(false);
+    }
+  } finally {
+    vi.useRealTimers();
+  }
   expect(client.newLive).not.toHaveBeenCalled();
   expect(client.startLive).not.toHaveBeenCalled();
   expect(client.connectLive).toHaveBeenCalledTimes(1);

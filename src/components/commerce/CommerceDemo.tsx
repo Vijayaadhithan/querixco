@@ -1204,7 +1204,7 @@ export function CommerceDemo({
                               disabled={busy}
                               onClick={() => {
                                 dismissConversationMenu();
-                                returnToChat();
+                                setWorkspaceView("chat");
                                 void reset(false);
                               }}
                             >
