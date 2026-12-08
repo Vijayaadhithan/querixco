@@ -183,12 +183,10 @@ function StorefrontReply({
   commerce,
   content,
   groups,
-  preview,
 }: {
   commerce?: Commerce | null;
   content: string;
   groups: Group[];
-  preview: boolean;
 }) {
   const text = withoutInventoryNotice(content || groups[0]?.reply || "");
   const standard = commerce && storefrontRecommendation(content.trim(), groups, commerce);
@@ -206,7 +204,6 @@ function StorefrontReply({
       ? groupedReply(groups, commerce)
       : shortReply(text, commerce?.action === "recommend" && groups[0]?.products.length ? 1 : 2)) ||
     fallback;
-  if (preview) return summary ? <p className="store-reply-preview">{summary}</p> : null;
   const details = !standard && text && summary.replace(/\s+/g, " ") !== text.replace(/\s+/g, " ");
   return (
     <div className="chat-response-content">
@@ -223,6 +220,7 @@ export function AssistantResponse({
   actionable,
   previousGroups = [],
   placement = "inline",
+  showMatchNotes = true,
   sort = "relevance",
   resultTaskId,
   disabled,
@@ -233,7 +231,8 @@ export function AssistantResponse({
   sample: boolean;
   actionable: boolean;
   previousGroups?: Group[];
-  placement?: "inline" | "chat" | "results" | "preview";
+  placement?: "inline" | "chat" | "results";
+  showMatchNotes?: boolean;
   sort?: ProductSort;
   resultTaskId?: number;
   disabled: boolean;
@@ -289,15 +288,8 @@ export function AssistantResponse({
       </div>
     );
   const hasProducts = groups.some((group) => group.products.length);
-  if (placement === "chat" || placement === "preview" || (storefrontResults && !hasProducts))
-    return (
-      <StorefrontReply
-        content={content}
-        commerce={commerce}
-        groups={groups}
-        preview={placement === "preview"}
-      />
-    );
+  if (placement === "chat" || (storefrontResults && !hasProducts))
+    return <StorefrontReply content={content} commerce={commerce} groups={groups} />;
   if (!hasProducts) return <p className="chat-prose">{content}</p>;
   return (
     <div className="chat-response-content">
@@ -372,18 +364,22 @@ export function AssistantResponse({
               <h3>{group.query || `Task ${group.task_id}`}</h3>
             )}
             {placement === "inline" && <p className="chat-prose">{intro}</p>}
-            {placement === "results" && storefrontResults && group.action === "clarify" ? (
-              <p className="shop-match-notice" role="note">
-                {notice}
-              </p>
-            ) : placement === "results" && listingLimit.test(matchNotes) ? (
-              <div className="shop-match-notice" role="note">
-                <p>{matchNotes}</p>
-                {storefrontResults && notice.trim() !== matchNotes && (
-                  <ReplyDetails text={notice.trim()} />
-                )}
-              </div>
-            ) : null}
+            {placement === "results" &&
+              showMatchNotes &&
+              (storefrontResults && group.action === "clarify" ? (
+                <p className="shop-match-notice" role="note">
+                  {notice}
+                </p>
+              ) : (
+                listingLimit.test(matchNotes) && (
+                  <div className="shop-match-notice" role="note">
+                    <p>{matchNotes}</p>
+                    {storefrontResults && notice.trim() !== matchNotes && (
+                      <ReplyDetails text={notice.trim()} />
+                    )}
+                  </div>
+                )
+              ))}
             {hasResultList &&
               (!storefrontResults || (groups.length > 1 && resultTaskId === undefined)) && (
                 <div className="chat-results-bar">

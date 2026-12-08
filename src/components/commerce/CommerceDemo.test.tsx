@@ -1082,23 +1082,27 @@ it("labels the catalog and previous cards when a shopping request needs a reply"
   const resultNote = () => element.querySelector(".shop-results .shop-update-note")?.textContent;
   await submitText("At least ten written reviews");
   expect(resultNote()).toContain("Showing the catalog.");
+  expect(element.querySelector(".store-result-reply")?.textContent).toContain(clarify.reply);
   await submitText("Cotton shirts");
   expect(resultNote()).toBeUndefined();
   await submitText("Only those with at least ten written reviews");
   expect(resultNote()).toContain("Showing your previous results.");
+  expect(element.querySelector(".store-results-pane")?.hasAttribute("hidden")).toBe(false);
+  expect(element.querySelector(".store-result-reply")?.textContent).toContain(clarify.reply);
   expect(element.querySelectorAll(".store-search-results .commerce-product")).toHaveLength(1);
 });
 
 it("operates the in-page conversation from the results header and restores focus when closed", async () => {
   await renderPortal(false);
-  const toggle = button("Open conversation");
+  const toggle = button("Expand conversation");
   const composer = element.querySelector("textarea")!;
   expect(composer.closest("[hidden]")).toBeNull();
   expect(composer.disabled).toBe(false);
   const results = element.querySelector(".shop-results")!;
   const scroll = results.querySelector(".shop-results-scroll")!;
   scroll.scrollTop = 140;
-  expect(results.querySelector(".shop-results-body + .shop-chat")?.contains(toggle)).toBe(true);
+  expect(results.querySelector(".chat-composer-dock")?.contains(composer)).toBe(true);
+  expect(results.querySelector("#shop-chat")?.contains(composer)).toBe(false);
   expect(composer.closest("main")).toBe(results);
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   const header = results.querySelector(".shop-results-header")!;
@@ -1114,17 +1118,16 @@ it("operates the in-page conversation from the results header and restores focus
   expect(menu.open).toBe(false);
   expect(document.activeElement).toBe(menuTrigger);
 
-  const expand = button("Expand conversation height");
-  expect(header.contains(expand)).toBe(true);
-  await act(async () => expand.click());
+  expect(header.contains(toggle)).toBe(true);
+  await act(async () => toggle.click());
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
   expect(element.querySelector(".shop-results")).toBe(results);
+  expect(results.querySelector(".store-results-pane")?.hasAttribute("hidden")).toBe(true);
+  await act(async () => button("Back to results").click());
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(results.querySelector(".store-results-pane")?.hasAttribute("hidden")).toBe(false);
   expect(scroll.scrollTop).toBe(140);
-  expect(element.querySelector(".shop-workspace")?.getAttribute("data-chat-expanded")).toBe("true");
-  await act(async () => button("Reduce conversation height").click());
-  expect(toggle.getAttribute("aria-expanded")).toBe("true");
-  expect(expand.getAttribute("aria-expanded")).toBe("false");
-  expect(scroll.scrollTop).toBe(140);
+  await act(async () => toggle.click());
   await act(async () =>
     composer.dispatchEvent(
       new KeyboardEvent("keydown", {
@@ -1174,7 +1177,7 @@ it("automatically displays every retrieved card and offers catalog filter values
   await renderPortal(false);
   expect(element.querySelector(".shop-workspace")?.getAttribute("data-view")).toBe("results");
   await submitText(message);
-  expect(element.querySelector(".shop-workspace")?.getAttribute("data-view")).toBe("chat");
+  expect(element.querySelector(".shop-workspace")?.getAttribute("data-view")).toBe("results");
   expect(element.querySelectorAll(".store-search-results .commerce-product")).toHaveLength(16);
   expect(element.textContent).not.toContain("View 16 results");
   expect(element.querySelector(".shop-results-header")?.textContent).toContain("16 results");
@@ -1278,14 +1281,12 @@ it("summarizes plain recommendations without dropping listing cautions or missin
   );
   expect(log.textContent).not.toContain("Inventory is simulated");
   expect(element.querySelectorAll(".shop-results .commerce-product")).toHaveLength(3);
-  await act(async () => button("Collapse conversation").click());
-  expect(element.querySelector(".shop-results .store-reply-preview")?.textContent).toContain(
-    "I found 2 options for shampoo",
-  );
+  const latest = () => element.querySelector(".shop-results-scroll .store-result-reply");
+  expect(latest()?.textContent).toContain("I found 2 options for shampoo");
   await submitText("Make the shampoo fragrance-free and find a moisturizer for my skin");
-  expect(element.querySelector(".store-reply-preview")).toBeNull();
-  expect(log.textContent).toContain("The listings do not confirm fragrance-free.");
-  expect(log.textContent).toContain("Which skin type?");
+  expect(latest()?.textContent).toContain("The listings do not confirm fragrance-free.");
+  expect(latest()?.textContent).toContain("Which skin type?");
+  expect(latest()?.textContent).not.toContain("Inventory is simulated");
 });
 
 it("keeps the Beauty conversation connected to its result groups and restores the grid position", async () => {
@@ -1353,15 +1354,12 @@ it("keeps the Beauty conversation connected to its result groups and restores th
   expect(navigation.contains(button("Browse collections"))).toBe(true);
   await act(async () => button("Browse collections").click());
   expect(element.querySelector(".store-browse")).not.toBeNull();
-  expect(
-    element.querySelector(".shop-results-header .store-browsing-context")?.textContent,
-  ).toContain("saved search");
   expect(navigation.contains(button("Back to search results"))).toBe(true);
   expect(navigation.querySelector("summary[aria-label='Conversation options']")).not.toBeNull();
-  expect(navigation.contains(button("Expand conversation height"))).toBe(true);
+  expect(navigation.contains(button("Expand conversation"))).toBe(true);
   await act(async () => button("Back to search results").click());
   expect(scroll.scrollTop).toBe(120);
-  expect(element.querySelector(".shop-workspace")?.getAttribute("data-view")).toBe("chat");
+  expect(element.querySelector(".shop-workspace")?.getAttribute("data-view")).toBe("results");
   await act(async () => button("Browse collections").click());
   await submitText("both with natural ingredients");
   expect(element.querySelector(".store-browse")).toBeNull();
@@ -1386,9 +1384,7 @@ it("shows a short product answer and keeps the full explanation in a disclosure"
   await renderPortal(false);
   await submitText("Running shoes");
   await submitText("Are these waterproof?");
-  const answer = [...element.querySelectorAll(".chat-turn.assistant .chat-response-content")].at(
-    -1,
-  )!;
+  const answer = element.querySelector(".store-result-reply .chat-response-content")!;
   const short = answer.querySelector(":scope > p")!;
   const details = answer.querySelector("details")!;
   expect(short.textContent).toContain("The listing calls the upper water-resistant.");
@@ -1426,7 +1422,7 @@ it("attaches a product question to its stable ID while showing a human-readable 
     element.querySelector<HTMLButtonElement>(".store-product-question")!.click(),
   );
   expect(element.querySelector(".store-question-context")?.textContent).toContain(product.title);
-  expect(button("Collapse conversation").getAttribute("aria-expanded")).toBe("true");
+  expect(button("Expand conversation").getAttribute("aria-expanded")).toBe("false");
   await submitText("What material is it?");
   expect(vi.mocked(client.sendLive).mock.calls[1][0]).toBe(
     `What material is it? (referring to ${product.product_id} in task ${first.commerce.preferences.active_task_id})`,
