@@ -228,18 +228,16 @@
   --facet-width: 150px;
   --facet-gap: 14px;
 }
+.store-page .shop-results-body {
+  overflow: clip;
+}
 .commerce-app.store-page .shop-workspace .shop-chat {
   position: relative;
   display: flex;
   flex: 0 0 auto;
-  width: min(100%, var(--shop-max));
+  width: min(100%, var(--conversation-width) + 2 * var(--shop-gutter));
   margin-inline: auto;
   padding-inline: var(--shop-gutter);
-}
-@media (min-width: 926px) {
-  .commerce-app.store-page .shop-workspace:has(.store-search-results > .store-facets) .shop-chat {
-    padding-inline-start: calc(var(--shop-gutter) + var(--facet-width) + var(--facet-gap));
-  }
 }
 .commerce-app.store-page .shop-workspace[data-view="chat"] .shop-chat {
   flex: 0 1 min(54%, clamp(236px, 38%, 390px));
@@ -264,9 +262,9 @@
   display: flex;
   align-items: center;
   flex: 0 0 auto;
-  gap: 4px;
-  width: min(100%, var(--conversation-width));
-  padding: 4px 2px;
+  gap: 3px;
+  width: 100%;
+  padding: 3px 2px;
   border-top: 1px solid var(--c-line);
 }
 .store-chat-header h2 {
@@ -282,11 +280,11 @@
 .store-chat-menu summary,
 .store-chat-size {
   display: grid;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   place-items: center;
   border: 0;
-  border-radius: 10px;
+  border-radius: 8px;
   background: transparent;
   color: var(--c-link);
   cursor: pointer;
@@ -331,18 +329,40 @@
 }
 .commerce-app.store-page .shop-chat .chat-context {
   top: 44px;
-  right: max(8px, 100% - var(--conversation-width) + 8px);
+  right: 4px;
   width: min(360px, calc(100% - 24px));
   max-height: calc(100% - 46px);
   padding: 12px;
   border-radius: 12px;
 }
 .store-page .shop-chat .chat-thread {
-  width: min(100%, var(--conversation-width));
+  width: 100%;
+  overflow-anchor: none;
 }
 .commerce-app.store-page .shop-workspace .chat-feed {
-  max-width: var(--conversation-width);
-  padding: 10px 8px 8px 2px;
+  max-width: none;
+  padding: 12px 8px 8px 8px;
+}
+.store-browsing-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  flex: 0 0 auto;
+  gap: 4px 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--c-tint);
+  color: var(--c-muted);
+  font-size: 12px;
+}
+.store-browsing-context button {
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .commerce-app.store-page .shop-workspace .chat-welcome {
   padding-top: 8px;
@@ -381,7 +401,18 @@
   font-weight: 550;
 }
 .commerce-app.store-page .chat-turn {
-  margin-bottom: 16px;
+  margin-bottom: 14px;
+}
+.commerce-app.store-page .chat-turn:last-child {
+  margin-bottom: 4px;
+}
+.store-page .chat-avatar {
+  width: 20px;
+  height: 20px;
+}
+.store-page .chat-avatar .qx-mark {
+  width: 20px;
+  height: 20px;
 }
 .commerce-app.store-page .chat-turn .chat-speaker {
   margin-bottom: 5px;
@@ -391,7 +422,8 @@
 }
 .commerce-app.store-page .chat-turn.user .chat-user-bubble {
   border: 0;
-  padding: 8px 13px;
+  padding: 8px 14px;
+  background: #e7eee4;
 }
 .commerce-app.store-page .chat-prose,
 .commerce-app.store-page .chat-user-bubble {
@@ -416,9 +448,25 @@
   font-size: 13px;
 }
 .commerce-app.store-page .chat-composer-dock {
-  width: min(100%, var(--conversation-width));
-  padding: 6px 0 max(10px, env(safe-area-inset-bottom));
+  width: 100%;
+  padding: 6px 0 max(12px, env(safe-area-inset-bottom));
   background: transparent;
+}
+.store-page .chat-jump {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  width: auto;
+  height: 27px;
+  top: -26px;
+  left: 50%;
+  translate: -50%;
+  padding: 0 8px;
+  border-radius: 99px;
+  background: var(--c-paper);
+  color: var(--c-link);
+  font-size: 11px;
+  box-shadow: 0 2px 6px #20312b12;
 }
 .commerce-app.store-page .chat-composer {
   max-width: none;
@@ -942,6 +990,55 @@
   font-size: 11px;
 }
 
+.store-result-groups {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 6px;
+  width: min(100%, var(--shop-max));
+  margin-inline: auto;
+  padding: 7px var(--shop-gutter);
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+.store-result-groups button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  max-width: min(250px, 75%);
+  padding: 4px 10px;
+  border: 1px solid var(--c-line);
+  border-radius: 99px;
+  background: var(--c-paper);
+  color: var(--c-ink);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.store-result-groups button:hover,
+.store-result-groups button[aria-pressed="true"] {
+  border-color: #a0b7a8;
+  background: #e7eee4;
+  color: var(--c-link);
+}
+.store-result-groups span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.store-result-groups span::first-letter {
+  text-transform: uppercase;
+}
+.store-result-groups small {
+  color: var(--c-muted);
+  font-variant-numeric: tabular-nums;
+}
+.store-search-results .chat-product-response[hidden] {
+  display: none;
+}
+.store-search-results .chat-product-response[hidden] + .chat-product-response {
+  margin-top: 0;
+  padding-top: 0;
+}
 .store-search-results {
   display: grid;
   grid-template-columns: var(--facet-width) minmax(0, 1fr);
@@ -981,7 +1078,10 @@
   width: 100%;
   text-overflow: ellipsis;
 }
-.commerce-app.store-page .store-search-results .chat-product-response + .chat-product-response {
+.commerce-app.store-page
+  .store-search-results
+  .chat-product-response:not([hidden])
+  + .chat-product-response {
   margin-top: 14px;
   padding-top: 14px;
 }
@@ -1173,7 +1273,10 @@
 }
 @media (max-width: 925px) {
   .commerce-app.store-page .shop-workspace[data-view="chat"] .shop-chat {
-    flex-basis: min(56%, 360px);
+    flex-basis: min(56%, 350px);
+  }
+  .commerce-app.store-page[data-keyboard="visible"] .shop-workspace[data-view="chat"] .shop-chat {
+    flex-basis: min(68%, 370px);
   }
   .commerce-app.store-page .shop-workspace[data-view="chat"][data-chat-expanded="true"] .shop-chat {
     flex-basis: min(82%, 640px);
@@ -1194,6 +1297,9 @@
   }
 }
 @media (max-width: 640px) {
+  .store-result-groups button {
+    min-height: 40px;
+  }
   .store-header-main {
     grid-template-columns: 1fr auto;
     gap: 5px 10px;
@@ -1283,8 +1389,8 @@
     height: 44px;
   }
   .commerce-app.store-page .shop-chat .chat-context {
-    top: 52px;
-    max-height: calc(100% - 54px);
+    top: 50px;
+    max-height: calc(100% - 52px);
   }
   .store-modal > .commerce-product {
     grid-template-columns: minmax(0, 1fr);

@@ -78,6 +78,20 @@ function withoutInventoryNotice(text: string) {
     .trim();
 }
 
+function resultDescription(group: Group, commerce: Commerce) {
+  const count = group.products.length;
+  const options = count === 1 ? "option" : "options";
+  const max = commerce.preferences.tasks.find((task) => task.id === group.task_id)?.filters
+    .max_price;
+  const budget = max != null && Number.isFinite(Number(max)) ? `$${Number(max).toFixed(2)}` : "";
+  return {
+    count,
+    options,
+    budget,
+    description: `${count} ${options} for ${group.query}${budget ? ` up to ${budget}` : ""}`,
+  };
+}
+
 function storefrontRecommendation(content: string, groups: Group[], commerce: Commerce) {
   const groupedReply = groups
     .map((group) => `Task ${group.task_id} — ${group.query || "Product request"}\n${group.reply}`)
@@ -90,15 +104,11 @@ function storefrontRecommendation(content: string, groups: Group[], commerce: Co
   const options: string[] = [];
   for (const group of groups) {
     if (group.action !== "recommend" || !group.query || !group.products.length) return null;
-    const count = group.products.length;
-    const label = count === 1 ? "option" : "options";
-    const max = commerce.preferences.tasks.find((task) => task.id === group.task_id)?.filters
-      .max_price;
-    const budget = max != null && Number.isFinite(Number(max)) ? `$${Number(max).toFixed(2)}` : "";
+    const { count, options: label, budget, description } = resultDescription(group, commerce);
     const reply = withoutInventoryNotice(groups.length === 1 ? content : group.reply);
     const opening = `Here ${count === 1 ? "is" : "are"} ${count} ${label} for ${group.query}.`;
     if (reply !== opening + (budget ? ` Budget: up to ${budget}.` : "")) return null;
-    options.push(`${count} ${label} for ${group.query}${budget ? ` up to ${budget}` : ""}`);
+    options.push(description);
   }
   return `I found ${new Intl.ListFormat("en-US").format(options)}.`;
 }
@@ -126,6 +136,38 @@ function shortReply(text: string, opening: number) {
         /^(?:Budget|Minimum rating):|^At least [\d,]+ customer ratings/i.test(sentence),
     )
     .join(" ");
+}
+
+function groupedReply(groups: Group[], commerce: Commerce) {
+  const results: string[] = [];
+  const questions: string[] = [];
+  const limitations = new Map<string, Set<number>>();
+  for (const group of groups) {
+    const reply = withoutInventoryNotice(group.reply);
+    if (group.action !== "recommend" || !group.query || !group.products.length) {
+      const lead = group.action === "clarify" ? reply : shortReply(reply, 1);
+      if (lead) questions.push(group.query ? `${group.query} · ${lead}` : lead);
+      continue;
+    }
+    results.push(resultDescription(group, commerce).description);
+    for (const sentence of replySentences(reply).filter((sentence) =>
+      listingLimit.test(sentence),
+    )) {
+      const affected = limitations.get(sentence) ?? new Set<number>();
+      affected.add(group.task_id);
+      limitations.set(sentence, affected);
+    }
+  }
+  const list = new Intl.ListFormat("en-US");
+  const count = results.length ? `I found ${list.format(results)}.` : "";
+  const notes = [...limitations].map(([sentence, affected]) => {
+    if (affected.size === results.length) return sentence;
+    const names = groups
+      .filter((group) => affected.has(group.task_id))
+      .map((group) => group.query!);
+    return `${list.format(names)} · ${sentence}`;
+  });
+  return [count, ...notes, ...questions].filter(Boolean).join("\n");
 }
 
 function ReplyDetails({ text }: { text: string }) {
@@ -158,18 +200,10 @@ function StorefrontReply({
       : commerce?.action === "answer"
         ? "See the listing evidence for these options."
         : "";
-  const grouped = commerce?.action === "multi" && groups.length > 1;
   const summary =
     standard ||
-    (grouped
-      ? groups
-          .map((group) => {
-            const reply = withoutInventoryNotice(group.reply);
-            const lead = group.action === "clarify" ? reply : shortReply(reply, 1);
-            return lead && (group.query ? `${group.query} · ${lead}` : lead);
-          })
-          .filter(Boolean)
-          .join("\n")
+    (commerce?.action === "multi" && groups.length > 1
+      ? groupedReply(groups, commerce)
       : shortReply(text, commerce?.action === "recommend" && groups[0]?.products.length ? 1 : 2)) ||
     fallback;
   if (preview) return summary ? <p className="store-reply-preview">{summary}</p> : null;
@@ -190,6 +224,7 @@ export function AssistantResponse({
   previousGroups = [],
   placement = "inline",
   sort = "relevance",
+  resultTaskId,
   disabled,
   onSend,
 }: {
@@ -200,6 +235,7 @@ export function AssistantResponse({
   previousGroups?: Group[];
   placement?: "inline" | "chat" | "results" | "preview";
   sort?: ProductSort;
+  resultTaskId?: number;
   disabled: boolean;
   onSend: (message: string) => void;
 }) {
@@ -329,9 +365,12 @@ export function AssistantResponse({
           <section
             className="chat-product-response"
             key={group.task_id}
+            hidden={resultTaskId !== undefined && resultTaskId !== group.task_id}
             aria-label={group.query || "Product suggestions"}
           >
-            {groups.length > 1 && <h3>{group.query || `Task ${group.task_id}`}</h3>}
+            {groups.length > 1 && resultTaskId === undefined && (
+              <h3>{group.query || `Task ${group.task_id}`}</h3>
+            )}
             {placement === "inline" && <p className="chat-prose">{intro}</p>}
             {placement === "results" && storefrontResults && group.action === "clarify" ? (
               <p className="shop-match-notice" role="note">
@@ -345,21 +384,22 @@ export function AssistantResponse({
                 )}
               </div>
             ) : null}
-            {hasResultList && (!storefrontResults || groups.length > 1) && (
-              <div className="chat-results-bar">
-                <p className="chat-results-count">
-                  {optionsCount}{" "}
-                  {storefrontResults
-                    ? optionsCount === 1
-                      ? "result"
-                      : "results"
-                    : optionsCount === 1
-                      ? "option in this batch"
-                      : "options in this batch"}
-                </p>
-                {!storefrontResults && followUps}
-              </div>
-            )}
+            {hasResultList &&
+              (!storefrontResults || (groups.length > 1 && resultTaskId === undefined)) && (
+                <div className="chat-results-bar">
+                  <p className="chat-results-count">
+                    {optionsCount}{" "}
+                    {storefrontResults
+                      ? optionsCount === 1
+                        ? "result"
+                        : "results"
+                      : optionsCount === 1
+                        ? "option in this batch"
+                        : "options in this batch"}
+                  </p>
+                  {!storefrontResults && followUps}
+                </div>
+              )}
             {group.action === "compare" && (
               <Comparison
                 products={group.products}

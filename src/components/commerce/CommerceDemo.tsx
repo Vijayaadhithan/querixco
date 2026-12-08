@@ -1,5 +1,5 @@
 import { usePortalUser } from "@/features/commerce/portal-context";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   ArrowUp,
@@ -133,6 +133,7 @@ export function CommerceDemo({
   const [saved, setSaved] = useState<Product[]>([]);
   const [showSaved, setShowSaved] = useState(false);
   const [resultSort, setResultSort] = useState<ProductSort>("relevance");
+  const [resultTaskId, setResultTaskId] = useState<number | null>(null);
   const [question, setQuestion] = useState<ProductQuestion | null>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
   const section = storefront ? STOREFRONTS[storefront] : undefined;
@@ -167,7 +168,7 @@ export function CommerceDemo({
   const [workspaceView, setWorkspaceView] = useState<"chat" | "results">(
     storefront ? "results" : "chat",
   );
-  const [catalogView, setCatalogView] = useState(Boolean(portalUser));
+  const [catalogView, setCatalogView] = useState(Boolean(homeDepartments && portalUser));
   const [closedInspectionId, setClosedInspectionId] = useState<string | number | null>(null);
   const [awayFromBottom, setAwayFromBottom] = useState(false);
   const inFlight = useRef<Pending | null>(null);
@@ -182,6 +183,8 @@ export function CommerceDemo({
 
   const input = useRef<HTMLTextAreaElement>(null);
   const resultsHeading = useRef<HTMLHeadingElement>(null);
+  const resultsScroll = useRef<HTMLDivElement>(null);
+  const resultPositions = useRef(new Map<string, number>());
   const newestFirst = [...state.messages].reverse();
   const lastResponse = newestFirst.find((message) => message.commerce);
   const lastProductResponse = newestFirst.find((message) => message.commerce?.products.length);
@@ -217,16 +220,39 @@ export function CommerceDemo({
           )?.query;
   const resultCount = resultBatch?.products.length ?? 0;
   const showCatalog = catalogView || (!resultBatch && !inspection);
+  const resultGroups = resultBatch?.groups ?? [];
+  const selectedGroup =
+    resultGroups.length > 1
+      ? resultGroups.find((group) => group.task_id === resultTaskId)
+      : undefined;
+  const visibleCount = selectedGroup?.products.length ?? resultCount;
+  const resultView = showCatalog ? "catalog" : `results:${selectedGroup?.task_id ?? "all"}`;
+  const browsingFromChat = showCatalog && Boolean(resultBatch || inspection);
   const searchNeedsReply =
     !busy && Boolean(error || pending || lastResponse?.commerce?.action === "clarify");
   const replyNeedsAttention =
     lastResponse && !lastResponse.commerce?.products.length && workspaceView === "results";
 
+  function rememberResultPosition() {
+    if (resultsScroll.current)
+      resultPositions.current.set(resultView, resultsScroll.current.scrollTop);
+  }
+
   function openResults() {
+    rememberResultPosition();
     setCatalogView(false);
-    setWorkspaceView("results");
     requestAnimationFrame(() => resultsHeading.current?.focus({ preventScroll: true }));
   }
+
+  function chooseResultGroup(taskId: number | null) {
+    rememberResultPosition();
+    setResultTaskId(taskId);
+  }
+
+  useLayoutEffect(() => {
+    if (resultsScroll.current && !openingId)
+      resultsScroll.current.scrollTop = resultPositions.current.get(resultView) ?? 0;
+  }, [resultView, openingId]);
 
   function returnToChat() {
     setWorkspaceView("chat");
@@ -251,8 +277,10 @@ export function CommerceDemo({
     const fit = () => {
       if (viewport.scale === 1 && viewport.height < window.innerHeight) {
         root.style.setProperty("--store-visible-height", `${viewport.height}px`);
+        root.dataset.keyboard = "visible";
       } else {
         root.style.removeProperty("--store-visible-height");
+        delete root.dataset.keyboard;
       }
     };
     fit();
@@ -260,6 +288,7 @@ export function CommerceDemo({
     return () => {
       viewport.removeEventListener("resize", fit);
       root.style.removeProperty("--store-visible-height");
+      delete root.dataset.keyboard;
     };
   }, [storefront]);
 
@@ -298,6 +327,8 @@ export function CommerceDemo({
     setConfirmDelete(false);
     setShowContext(false);
     setResultSort("relevance");
+    setResultTaskId(null);
+    resultPositions.current.clear();
     setClosedInspectionId(null);
     setQuestion(null);
     if (window.matchMedia?.("(max-width: 899px)").matches) closeHistory();
@@ -375,14 +406,16 @@ export function CommerceDemo({
       disposed = true;
     };
   }, [storefront, pendingKey]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = thread.current;
     if (!el || (storefront && workspaceView !== "chat") || !followTail.current) return;
     if (!busy && landOnReply.current && state.messages.at(-1)?.role === "assistant") {
       landOnReply.current = false;
-      const turns = el.querySelectorAll(".chat-turn.assistant");
+      const turns = el.querySelectorAll<HTMLElement>(".chat-turn.assistant");
       const last = turns[turns.length - 1];
-      if (last) {
+      // Short exchanges stay together above the composer. For a long reply,
+      // reveal its start and let the shopper read through it.
+      if (last && (!storefront || last.offsetHeight > el.clientHeight)) {
         el.scrollTo({
           top:
             el.scrollTop + last.getBoundingClientRect().top - el.getBoundingClientRect().top - 12,
@@ -397,11 +430,24 @@ export function CommerceDemo({
     state.sessionId,
     state.messages,
     busy,
+    pending,
     streamText,
     streamCommerce,
     storefront,
     workspaceView,
+    expandedConversation,
+    browsingFromChat,
   ]);
+  useEffect(() => {
+    const el = thread.current;
+    if (!storefront || workspaceView !== "chat" || !el || typeof ResizeObserver === "undefined")
+      return;
+    const observer = new ResizeObserver(() => {
+      if (followTail.current) el.scrollTo({ top: el.scrollHeight });
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [storefront, workspaceView]);
   useEffect(() => {
     if (input.current) {
       input.current.style.height = "auto";
@@ -498,6 +544,7 @@ export function CommerceDemo({
         if (subject) setQuestion(null);
         savePending({ ...active, following: [...(active.following ?? []), next] });
         followTail.current = true;
+        setAwayFromBottom(false);
         setDraft("");
         setStreamText("");
         setStreamCommerce(null);
@@ -515,6 +562,7 @@ export function CommerceDemo({
       }
       lock.current = true;
       followTail.current = true;
+      setAwayFromBottom(false);
       setStreamText("");
       setStreamCommerce(null);
       landOnReply.current = true;
@@ -1036,8 +1084,10 @@ export function CommerceDemo({
                       </h2>
                       {resultBatch && !inspection && (
                         <p>
-                          {resultCount} {resultCount === 1 ? "result" : "results"} · Historical
-                          prices in USD
+                          {selectedGroup && visibleCount !== resultCount
+                            ? `${visibleCount} of ${resultCount} results`
+                            : `${visibleCount} ${visibleCount === 1 ? "result" : "results"}`}{" "}
+                          · Historical prices in USD
                         </p>
                       )}
                     </div>
@@ -1045,7 +1095,10 @@ export function CommerceDemo({
                       <button
                         type="button"
                         className="shop-return-chat"
-                        onClick={() => setCatalogView(true)}
+                        onClick={() => {
+                          rememberResultPosition();
+                          setCatalogView(true);
+                        }}
                       >
                         Browse collections
                       </button>
@@ -1075,6 +1128,33 @@ export function CommerceDemo({
                       </button>
                     )}
                   </div>
+                  {!showCatalog && !inspection && resultGroups.length > 1 && (
+                    <div className="store-result-groups" role="group" aria-label="Result groups">
+                      <button
+                        type="button"
+                        aria-pressed={!selectedGroup}
+                        onClick={() => chooseResultGroup(null)}
+                      >
+                        All results
+                      </button>
+                      {resultGroups.map((group) => {
+                        const label = group.query || `Search ${group.task_id}`;
+                        const count = group.products.length;
+                        return (
+                          <button
+                            key={group.task_id}
+                            type="button"
+                            aria-label={`${label}, ${count} ${count === 1 ? "result" : "results"}`}
+                            aria-pressed={selectedGroup?.task_id === group.task_id}
+                            onClick={() => chooseResultGroup(group.task_id)}
+                          >
+                            <span>{label}</span>
+                            <small>{count}</small>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                   {!catalogView && busy && pending && resultBatch && !provisionalBatch && (
                     <p className="shop-update-note" role="status">
                       Showing your previous results while we find your next matches.
@@ -1099,7 +1179,9 @@ export function CommerceDemo({
                   )}
                   <div className="shop-results-body">
                     <div
+                      ref={resultsScroll}
                       className="shop-results-scroll"
+                      onScroll={rememberResultPosition}
                       hidden={Boolean((!showCatalog && inspection) || openingId)}
                     >
                       {!showCatalog && resultBatch ? (
@@ -1107,6 +1189,7 @@ export function CommerceDemo({
                           {portalUser && tasks.length > 0 && (
                             <ShoppingFacets
                               current={state.preferences}
+                              taskId={selectedGroup?.task_id}
                               messages={state.messages}
                               disabled={busy || Boolean(pending)}
                               onSend={(text) => void send(text)}
@@ -1116,6 +1199,7 @@ export function CommerceDemo({
                             content={provisionalBatch ? "" : (lastBatch?.content ?? "")}
                             commerce={resultBatch}
                             placement="results"
+                            resultTaskId={selectedGroup?.task_id}
                             sort={resultSort}
                             actionable={!provisionalBatch}
                             sample={mode === "sample"}
@@ -1127,7 +1211,9 @@ export function CommerceDemo({
                         <CatalogBrowse
                           homeDepartments={homeDepartments}
                           onResults={
-                            catalogView && (resultBatch || inspection) ? openResults : undefined
+                            browsingFromChat && workspaceView === "results"
+                              ? openResults
+                              : undefined
                           }
                           storefront={storefront!}
                           disabled={composerDisabled || Boolean(pending)}
@@ -1277,6 +1363,14 @@ export function CommerceDemo({
                       </button>
                     </div>
                   )}
+                  {section && browsingFromChat && (
+                    <div className="store-browsing-context">
+                      <span>Browsing collections. Your chat follows the saved search.</span>
+                      <button type="button" onClick={openResults}>
+                        Back to search results
+                      </button>
+                    </div>
+                  )}
                   {section && savedSearches}
                   <Thread
                     className="chat-thread"
@@ -1309,7 +1403,7 @@ export function CommerceDemo({
                         <div className="chat-welcome">
                           {!section && (
                             <span className="chat-welcome-mark">
-                              <Brand light markOnly />
+                              <Brand light={!section} markOnly />
                             </span>
                           )}
                           {section ? (
@@ -1357,7 +1451,7 @@ export function CommerceDemo({
                             ) : (
                               <>
                                 <span className="chat-avatar">
-                                  <Brand light markOnly />
+                                  <Brand light={!section} markOnly />
                                 </span>{" "}
                                 Querix
                               </>
@@ -1414,7 +1508,7 @@ export function CommerceDemo({
                         <article className="chat-turn assistant chat-incoming">
                           <div className="chat-speaker">
                             <span className="chat-avatar">
-                              <Brand light markOnly />
+                              <Brand light={!section} markOnly />
                             </span>{" "}
                             Querix
                           </div>
@@ -1467,13 +1561,17 @@ export function CommerceDemo({
                       aria-label="Jump to latest message"
                       onClick={() => {
                         followTail.current = true;
+                        landOnReply.current = false;
                         thread.current?.scrollTo({
                           top: thread.current.scrollHeight,
-                          behavior: "smooth",
+                          behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+                            ? "instant"
+                            : "smooth",
                         });
                       }}
                     >
-                      <ArrowDown size={18} />
+                      <ArrowDown size={section ? 12 : 18} aria-hidden="true" />
+                      {section && "Latest"}
                     </button>
                   )}
                   {!section && mode === "live" && tasks.length > 0 && (

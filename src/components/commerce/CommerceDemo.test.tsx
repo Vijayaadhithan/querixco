@@ -1257,6 +1257,81 @@ it("summarizes plain recommendations without dropping listing cautions or missin
   expect(log.textContent).toContain("Which skin type?");
 });
 
+it("keeps the Beauty conversation connected to its result groups and restores the grid position", async () => {
+  const products = SAMPLE_PRODUCTS.slice(0, 4);
+  const preferences = {
+    active_task_id: 1,
+    tasks: [
+      { id: 1, query: "moisturizer", filters: { max_price: "24.99" } },
+      { id: 2, query: "shampoo", filters: { max_price: "14.99" } },
+    ],
+  };
+  const response = (id: number, cards: typeof products) => ({
+    message_id: id,
+    reply: "Two groups of products.",
+    commerce: {
+      action: "multi",
+      products: cards,
+      preferences,
+      groups: [
+        {
+          task_id: 1,
+          query: "moisturizer",
+          action: "recommend",
+          reply: "Moisturizer results.",
+          products: cards.slice(0, 2),
+        },
+        {
+          task_id: 2,
+          query: "shampoo",
+          action: "recommend",
+          reply: "Shampoo results.",
+          products: cards.slice(2),
+        },
+      ],
+    },
+  });
+  vi.mocked(client.sendLive)
+    .mockResolvedValueOnce(response(2, products))
+    .mockResolvedValueOnce(response(4, products.slice().reverse()));
+  await act(async () =>
+    root.render(
+      <PortalContext.Provider value={{ ...testUser, storefronts: ["beauty"] }}>
+        <CommerceDemo storefront="beauty" />
+      </PortalContext.Provider>,
+    ),
+  );
+  await submitText("moisturizer and shampoo");
+  const scroll = element.querySelector(".shop-results-scroll")!;
+  const groups = () =>
+    element.querySelectorAll(".store-search-results .chat-product-response:not([hidden])");
+  expect(groups()).toHaveLength(2);
+  scroll.scrollTop = 120;
+  await act(async () => button("shampoo, 2 results").click());
+  expect([...groups()].map((group) => group.getAttribute("aria-label"))).toEqual(["shampoo"]);
+  expect(
+    element.querySelector(".store-result-groups [aria-pressed='true']")?.textContent,
+  ).toContain("shampoo");
+  expect((element.querySelector(".store-facets label select") as HTMLSelectElement).value).toBe(
+    "14.99",
+  );
+  expect(scroll.scrollTop).toBe(0);
+  await act(async () => button("All results").click());
+  expect(scroll.scrollTop).toBe(120);
+  await act(async () => button("Browse collections").click());
+  expect(element.querySelector(".store-browse")).not.toBeNull();
+  expect(element.querySelector(".store-browsing-context")?.textContent).toContain("saved search");
+  await act(async () => button("Back to search results").click());
+  expect(scroll.scrollTop).toBe(120);
+  expect(element.querySelector(".shop-workspace")?.getAttribute("data-view")).toBe("chat");
+  await act(async () => button("Browse collections").click());
+  await submitText("both with natural ingredients");
+  expect(element.querySelector(".store-browse")).toBeNull();
+  expect(groups()).toHaveLength(2);
+  expect(groups()[0].textContent).toContain(products[3].title);
+  expect(client.sendLive).toHaveBeenCalledTimes(2);
+});
+
 it("shows a short product answer and keeps the full explanation in a disclosure", async () => {
   const match = shoeReply(2, "49.99");
   const content =
