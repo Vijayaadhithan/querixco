@@ -246,11 +246,7 @@ function button(label: string) {
   return match;
 }
 async function chooseConversationOption(label: string) {
-  const toggle = element.querySelector<HTMLButtonElement>(".store-chat-toggle")!;
-  if (toggle.getAttribute("aria-expanded") === "false") {
-    await act(async () => toggle.click());
-  }
-  const menu = element.querySelector<HTMLDetailsElement>(".store-chat-menu")!;
+  const menu = element.querySelector<HTMLDetailsElement>(".shop-results-header .store-chat-menu")!;
   await act(async () => menu.querySelector("summary")!.click());
   expect(menu.open).toBe(true);
   await act(async () => button(label).click());
@@ -1076,7 +1072,7 @@ it("labels the catalog and previous cards when a shopping request needs a reply"
   expect(element.querySelectorAll(".store-search-results .commerce-product")).toHaveLength(1);
 });
 
-it("opens Interactive Commerce inside the results and restores focus when closed", async () => {
+it("operates the in-page conversation from the results header and restores focus when closed", async () => {
   await renderPortal(false);
   const toggle = button("Open conversation");
   const composer = element.querySelector("textarea")!;
@@ -1088,12 +1084,30 @@ it("opens Interactive Commerce inside the results and restores focus when closed
   expect(results.querySelector(".shop-results-body + .shop-chat")?.contains(toggle)).toBe(true);
   expect(composer.closest("main")).toBe(results);
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
-  await act(async () => toggle.click());
+  const header = results.querySelector(".shop-results-header")!;
+  const menu = header.querySelector<HTMLDetailsElement>(".store-chat-menu")!;
+  const menuTrigger = menu.querySelector("summary")!;
+  expect(results.querySelector("#shop-chat")?.getAttribute("aria-label")).toBe("Shopping chat");
+  expect(results.querySelector("#shop-chat h2")?.textContent).not.toContain("Interactive Commerce");
+  await act(async () => menuTrigger.click());
+  expect(menu.open).toBe(true);
+  await act(async () =>
+    menuTrigger.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" })),
+  );
+  expect(menu.open).toBe(false);
+  expect(document.activeElement).toBe(menuTrigger);
+
+  const expand = button("Expand conversation height");
+  expect(header.contains(expand)).toBe(true);
+  await act(async () => expand.click());
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
   expect(element.querySelector(".shop-results")).toBe(results);
   expect(scroll.scrollTop).toBe(140);
-  await act(async () => button("Expand conversation height").click());
   expect(element.querySelector(".shop-workspace")?.getAttribute("data-chat-expanded")).toBe("true");
+  await act(async () => button("Reduce conversation height").click());
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(expand.getAttribute("aria-expanded")).toBe("false");
+  expect(scroll.scrollTop).toBe(140);
   await act(async () =>
     composer.dispatchEvent(
       new KeyboardEvent("keydown", {
@@ -1318,9 +1332,16 @@ it("keeps the Beauty conversation connected to its result groups and restores th
   expect(scroll.scrollTop).toBe(0);
   await act(async () => button("All results").click());
   expect(scroll.scrollTop).toBe(120);
+  const navigation = element.querySelector(".store-result-navigation")!;
+  expect(navigation.contains(button("Browse collections"))).toBe(true);
   await act(async () => button("Browse collections").click());
   expect(element.querySelector(".store-browse")).not.toBeNull();
-  expect(element.querySelector(".store-browsing-context")?.textContent).toContain("saved search");
+  expect(
+    element.querySelector(".shop-results-header .store-browsing-context")?.textContent,
+  ).toContain("saved search");
+  expect(navigation.contains(button("Back to search results"))).toBe(true);
+  expect(navigation.querySelector("summary[aria-label='Conversation options']")).not.toBeNull();
+  expect(navigation.contains(button("Expand conversation height"))).toBe(true);
   await act(async () => button("Back to search results").click());
   expect(scroll.scrollTop).toBe(120);
   expect(element.querySelector(".shop-workspace")?.getAttribute("data-view")).toBe("chat");

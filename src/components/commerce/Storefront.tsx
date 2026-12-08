@@ -177,13 +177,11 @@ export function CatalogBrowse({
   storefront,
   onSearch,
   homeDepartments,
-  onResults,
   disabled,
 }: {
   storefront: StorefrontID;
   onSearch: (text: string) => void;
   homeDepartments?: StorefrontID[];
-  onResults?: () => void;
   disabled: boolean;
 }) {
   const collections = COLLECTIONS[storefront];
@@ -275,11 +273,6 @@ export function CatalogBrowse({
       )}
       <header className="store-department-heading" id="store-catalog">
         <DepartmentHeading>{STOREFRONTS[storefront].label}</DepartmentHeading>
-        {onResults && (
-          <button type="button" onClick={onResults}>
-            Back to search results
-          </button>
-        )}
       </header>
       <div className="store-collection-toolbar">
         <div className="store-collection-tabs" role="group" aria-label="Collections">

@@ -1,5 +1,12 @@
 import { usePortalUser } from "@/features/commerce/portal-context";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import {
   ArrowRight,
   ArrowUp,
@@ -220,6 +227,7 @@ export function CommerceDemo({
           )?.query;
   const resultCount = resultBatch?.products.length ?? 0;
   const showCatalog = catalogView || (!resultBatch && !inspection);
+  const showCollections = showCatalog && Boolean(portalUser || (initialized && state.sessionId));
   const resultGroups = resultBatch?.groups ?? [];
   const selectedGroup =
     resultGroups.length > 1
@@ -822,6 +830,15 @@ export function CommerceDemo({
     void send(draft, undefined, question);
   }
 
+  function handleConversationEscape(event: KeyboardEvent) {
+    if (!section || event.key !== "Escape" || event.defaultPrevented) return;
+    if (showContext) dismissPreferences();
+    else if (conversationMenu.current?.open) dismissConversationMenu();
+    else if (workspaceView === "chat") closeAssistant();
+    else return;
+    event.preventDefault();
+  }
+
   function dismissPreferences() {
     setShowContext(false);
     if (section) menuTrigger.current?.focus();
@@ -833,7 +850,11 @@ export function CommerceDemo({
   }
 
   const savedSearches = showContext && (
-    <aside className="chat-context" aria-label="Saved shopping preferences">
+    <aside
+      className="chat-context"
+      id={section ? "store-saved-searches" : undefined}
+      aria-label="Saved shopping preferences"
+    >
       <div>
         <strong>Your saved searches</strong>
         <button ref={closePreferences} aria-label="Close preferences" onClick={dismissPreferences}>
@@ -1069,52 +1090,37 @@ export function CommerceDemo({
             >
               {section && (
                 <>
-                  <div className="shop-results-header">
-                    <div>
-                      <h2 ref={resultsHeading} tabIndex={-1}>
-                        {inspection?.commerce?.action === "compare"
-                          ? "Comparison"
-                          : inspection?.commerce?.action === "answer"
-                            ? "Listing evidence"
-                            : inspection
-                              ? "Listing details"
-                              : resultBatch
-                                ? resultHeading || "Search results"
-                                : "Discover"}
-                      </h2>
-                      {resultBatch && !inspection && (
-                        <p>
-                          {selectedGroup && visibleCount !== resultCount
-                            ? `${visibleCount} of ${resultCount} results`
-                            : `${visibleCount} ${visibleCount === 1 ? "result" : "results"}`}{" "}
-                          · Historical prices in USD
-                        </p>
-                      )}
-                    </div>
-                    {portalUser && !showCatalog && (
-                      <button
-                        type="button"
-                        className="shop-return-chat"
-                        onClick={() => {
-                          rememberResultPosition();
-                          setCatalogView(true);
-                        }}
-                      >
-                        Browse collections
-                      </button>
+                  <div
+                    className="shop-results-header"
+                    data-collections={showCollections || undefined}
+                  >
+                    {!showCollections && (
+                      <div className="store-search-heading">
+                        <h2 ref={resultsHeading} tabIndex={-1}>
+                          {inspection?.commerce?.action === "compare"
+                            ? "Comparison"
+                            : inspection?.commerce?.action === "answer"
+                              ? "Listing evidence"
+                              : inspection
+                                ? "Listing details"
+                                : resultBatch
+                                  ? resultHeading || "Search results"
+                                  : "Discover"}
+                        </h2>
+                        {resultBatch && !inspection && (
+                          <p>
+                            {selectedGroup && visibleCount !== resultCount
+                              ? `${visibleCount} of ${resultCount} results`
+                              : `${visibleCount} ${visibleCount === 1 ? "result" : "results"}`}{" "}
+                            · Historical prices in USD
+                          </p>
+                        )}
+                      </div>
                     )}
-                    {portalUser && !showCatalog && !inspection && resultCount > 1 && (
-                      <label className="store-result-sort">
-                        Sort by
-                        <select
-                          value={resultSort}
-                          onChange={(event) => setResultSort(event.target.value as ProductSort)}
-                        >
-                          <option value="relevance">Relevance</option>
-                          <option value="price-asc">Price: low to high</option>
-                          <option value="price-desc">Price: high to low</option>
-                        </select>
-                      </label>
+                    {showCollections && browsingFromChat && workspaceView === "chat" && (
+                      <p className="store-browsing-context">
+                        Browsing collections. Your chat follows the saved search.
+                      </p>
                     )}
                     {busy && pending && !openingId && (
                       <span className="shop-results-status" role="status">
@@ -1127,6 +1133,129 @@ export function CommerceDemo({
                         Reply in chat <ArrowRight size={15} aria-hidden="true" />
                       </button>
                     )}
+                    {portalUser && !showCatalog && !inspection && resultCount > 1 && (
+                      <label className="store-result-sort">
+                        <span aria-hidden="true">Sort by</span>
+                        <select
+                          aria-label="Sort by"
+                          value={resultSort}
+                          onChange={(event) => setResultSort(event.target.value as ProductSort)}
+                        >
+                          <option value="relevance">Relevance</option>
+                          <option value="price-asc">Price: low to high</option>
+                          <option value="price-desc">Price: high to low</option>
+                        </select>
+                      </label>
+                    )}
+                    <div className="store-result-navigation">
+                      {browsingFromChat ? (
+                        <button type="button" className="shop-return-chat" onClick={openResults}>
+                          Back to search results
+                        </button>
+                      ) : portalUser && !showCatalog ? (
+                        <button
+                          type="button"
+                          className="shop-return-chat"
+                          onClick={() => {
+                            rememberResultPosition();
+                            setCatalogView(true);
+                          }}
+                        >
+                          Browse collections
+                        </button>
+                      ) : null}
+                      <div
+                        className="store-conversation-actions"
+                        onKeyDown={handleConversationEscape}
+                      >
+                        <details
+                          className="store-chat-menu"
+                          ref={conversationMenu}
+                          onBlur={(event) => {
+                            if (!event.currentTarget.contains(event.relatedTarget)) {
+                              event.currentTarget.open = false;
+                            }
+                          }}
+                        >
+                          <summary
+                            ref={menuTrigger}
+                            aria-label="Conversation options"
+                            title="Conversation options"
+                          >
+                            <MoreHorizontal size={18} aria-hidden="true" />
+                          </summary>
+                          <div className="store-chat-menu-items">
+                            <button
+                              type="button"
+                              aria-expanded={showContext}
+                              aria-controls={showContext ? "store-saved-searches" : undefined}
+                              onClick={() => {
+                                dismissConversationMenu();
+                                setShowContext(!showContext);
+                                if (!showContext)
+                                  requestAnimationFrame(() => closePreferences.current?.focus());
+                              }}
+                            >
+                              <SlidersHorizontal size={15} aria-hidden="true" />
+                              Saved searches{tasks.length > 0 ? ` · ${tasks.length}` : ""}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => {
+                                dismissConversationMenu();
+                                returnToChat();
+                                void reset(false);
+                              }}
+                            >
+                              <Plus size={15} aria-hidden="true" />
+                              New chat
+                            </button>
+                            {portalUser && (
+                              <button
+                                type="button"
+                                aria-label="Delete chat"
+                                disabled={busy || !state.messages.length}
+                                onClick={() => {
+                                  dismissConversationMenu();
+                                  setConfirmDelete(true);
+                                }}
+                              >
+                                <Trash2 size={15} aria-hidden="true" />
+                                Delete chat
+                              </button>
+                            )}
+                          </div>
+                        </details>
+                        <button
+                          type="button"
+                          className="store-chat-size"
+                          aria-label={
+                            expandedConversation
+                              ? "Reduce conversation height"
+                              : "Expand conversation height"
+                          }
+                          title={
+                            expandedConversation
+                              ? "Reduce conversation height"
+                              : "Expand conversation height"
+                          }
+                          aria-controls="shop-chat"
+                          aria-expanded={expandedConversation}
+                          onClick={() => {
+                            setWorkspaceView("chat");
+                            setExpandedConversation(!expandedConversation);
+                          }}
+                        >
+                          {expandedConversation ? (
+                            <Minimize2 size={16} aria-hidden="true" />
+                          ) : (
+                            <Maximize2 size={16} aria-hidden="true" />
+                          )}
+                        </button>
+                        {savedSearches}
+                      </div>
+                    </div>
                   </div>
                   {!showCatalog && !inspection && resultGroups.length > 1 && (
                     <div className="store-result-groups" role="group" aria-label="Result groups">
@@ -1207,14 +1336,9 @@ export function CommerceDemo({
                             onSend={(text) => void send(text)}
                           />
                         </div>
-                      ) : showCatalog && (portalUser || (initialized && state.sessionId)) ? (
+                      ) : showCollections ? (
                         <CatalogBrowse
                           homeDepartments={homeDepartments}
-                          onResults={
-                            browsingFromChat && workspaceView === "results"
-                              ? openResults
-                              : undefined
-                          }
                           storefront={storefront!}
                           disabled={composerDisabled || Boolean(pending)}
                           onSearch={(text) => {
@@ -1230,11 +1354,9 @@ export function CommerceDemo({
                           <p>
                             {busy
                               ? "Preparing your shopping session."
-                              : "Open Interactive Commerce to reconnect and browse the catalog."}
+                              : "Open chat to reconnect and browse the catalog."}
                           </p>
-                          {!busy && (
-                            <button onClick={returnToChat}>Open Interactive Commerce</button>
-                          )}
+                          {!busy && <button onClick={returnToChat}>Open chat</button>}
                         </div>
                       )}
                     </div>
@@ -1263,115 +1385,14 @@ export function CommerceDemo({
                   </div>
                 </>
               )}
-              <div
-                className="shop-chat"
-                onKeyDown={(event) => {
-                  if (!section || workspaceView !== "chat" || event.key !== "Escape") return;
-                  event.preventDefault();
-                  if (showContext) dismissPreferences();
-                  else if (conversationMenu.current?.open) dismissConversationMenu();
-                  else closeAssistant();
-                }}
-              >
+              <div className="shop-chat" onKeyDown={section ? handleConversationEscape : undefined}>
                 <div
                   className="chat-conversation-body"
                   id={section ? "shop-chat" : undefined}
                   role={section ? "region" : undefined}
-                  aria-labelledby={section ? "store-conversation-title" : undefined}
+                  aria-label={section ? "Shopping chat" : undefined}
                   hidden={Boolean(section && workspaceView === "results")}
                 >
-                  {section && (
-                    <div className="store-chat-header">
-                      <h2 id="store-conversation-title">Interactive Commerce</h2>
-                      <details
-                        className="store-chat-menu"
-                        ref={conversationMenu}
-                        onBlur={(event) => {
-                          if (!event.currentTarget.contains(event.relatedTarget)) {
-                            event.currentTarget.open = false;
-                          }
-                        }}
-                      >
-                        <summary
-                          ref={menuTrigger}
-                          aria-label="Conversation options"
-                          title="Conversation options"
-                        >
-                          <MoreHorizontal size={18} aria-hidden="true" />
-                        </summary>
-                        <div className="store-chat-menu-items">
-                          <button
-                            type="button"
-                            aria-expanded={showContext}
-                            onClick={() => {
-                              dismissConversationMenu();
-                              setShowContext(!showContext);
-                              if (!showContext)
-                                requestAnimationFrame(() => closePreferences.current?.focus());
-                            }}
-                          >
-                            <SlidersHorizontal size={15} aria-hidden="true" />
-                            Saved searches{tasks.length > 0 ? ` · ${tasks.length}` : ""}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => {
-                              dismissConversationMenu();
-                              void reset(false);
-                            }}
-                          >
-                            <Plus size={15} aria-hidden="true" />
-                            New chat
-                          </button>
-                          {portalUser && (
-                            <button
-                              type="button"
-                              aria-label="Delete chat"
-                              disabled={busy || !state.messages.length}
-                              onClick={() => {
-                                dismissConversationMenu();
-                                setConfirmDelete(true);
-                              }}
-                            >
-                              <Trash2 size={15} aria-hidden="true" />
-                              Delete chat
-                            </button>
-                          )}
-                        </div>
-                      </details>
-                      <button
-                        type="button"
-                        className="store-chat-size"
-                        aria-label={
-                          expandedConversation
-                            ? "Reduce conversation height"
-                            : "Expand conversation height"
-                        }
-                        title={
-                          expandedConversation
-                            ? "Reduce conversation height"
-                            : "Expand conversation height"
-                        }
-                        onClick={() => setExpandedConversation(!expandedConversation)}
-                      >
-                        {expandedConversation ? (
-                          <Minimize2 size={16} aria-hidden="true" />
-                        ) : (
-                          <Maximize2 size={16} aria-hidden="true" />
-                        )}
-                      </button>
-                    </div>
-                  )}
-                  {section && browsingFromChat && (
-                    <div className="store-browsing-context">
-                      <span>Browsing collections. Your chat follows the saved search.</span>
-                      <button type="button" onClick={openResults}>
-                        Back to search results
-                      </button>
-                    </div>
-                  )}
-                  {section && savedSearches}
                   <Thread
                     className="chat-thread"
                     ref={thread}
