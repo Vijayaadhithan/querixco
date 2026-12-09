@@ -91,5 +91,6 @@ it("supports grounded cart and wishlist history, follow-up comparison, and exact
       commerce: { ...lastReply.commerce, basket_target: target },
     }),
   ).toEqual({ changes: [{ action: "quantity", ...target, quantity: 2 }] });
+  expect(interpretShopTurn("Make that two", [current], empty, lastReply)).toHaveProperty("clarify");
   expect(parse("Save this search")).toBeNull();
 });

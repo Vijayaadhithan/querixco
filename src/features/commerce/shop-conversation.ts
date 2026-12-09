@@ -186,7 +186,7 @@ export function interpretShopTurn(
     /^(?:(?:please|can you)\s+)*(?:make (it|that|this)|(set|change|update) (.+?) (?:quantity )?to)\s+(\w+)(?:\s+(?:units?|in (?:my |the )?cart))?$/.exec(
       text,
     );
-  if (setQuantity && (lastBasket?.basket_target || /quantity|cart/.test(text))) {
+  if (setQuantity && (lastBasket || /quantity|cart/.test(text))) {
     const explicit = setQuantity[3]?.replace(/^the quantity of\s+/, "");
     const target = explicit ? cartLine(explicit, basket.cart) : lastBasket?.basket_target;
     const quantity = number(setQuantity[4]);
