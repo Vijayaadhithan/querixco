@@ -75,7 +75,7 @@ export function useShopBasket(accountId?: string, conversationId?: string) {
     };
   }, [invalidate, load]);
 
-  async function change(item: BasketChange, message: string) {
+  async function change(item: BasketChange | { action: "empty_cart" }, message: string) {
     if (!accountId || lock.current) return false;
     lock.current = true;
     const request = ++generation.current;

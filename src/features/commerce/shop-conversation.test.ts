@@ -100,3 +100,35 @@ it("supports grounded cart and wishlist history, follow-up comparison, and exact
   expect(interpretShopTurn("Make that two", [current], empty, lastReply)).toHaveProperty("clarify");
   expect(parse("Save this search")).toBeNull();
 });
+
+it("recognizes explicit cart clearing commands", () => {
+  expect(parse("Empty my cart")).toEqual({ empty_cart: true });
+  expect(parse("Could you remove all items from my cart, please?")).toEqual({ empty_cart: true });
+  expect(parse("Clear the entire cart")).toEqual({ empty_cart: true });
+  expect(parse("Don't empty the cart")).toBeNull();
+  expect(parse("How do I empty my cart?")).toBeNull();
+  expect(parse("Remove all items from my wishlist")).toHaveProperty("clarify");
+});
+
+it("uses cart row numbers and exact variants for removal", () => {
+  const line = {
+    storefront: "clothing",
+    product_id: products[0].product_id,
+    product: products[0],
+    title: products[0].title,
+    sku: "DEMO-B000000001-0000000000000001",
+    options: { size: "S" },
+    quantity: 1,
+    available_quantity: 3,
+    unit_price: "80.00",
+    line_total: "80.00",
+  } as const;
+  const medium = { ...line, sku: "DEMO-B000000001-0000000000000002", options: { size: "M" } };
+  const basket = { ...empty, cart: [line, medium] };
+  const command = (text: string) => interpretShopTurn(text, [current], basket);
+  expect(command("Remove 1 and 2 from my cart")).toEqual({
+    changes: [line, medium].map(({ product_id, sku }) => ({ action: "remove", product_id, sku })),
+  });
+  expect(command("Remove 1 and 3 from my cart")).toHaveProperty("clarify");
+  expect(command("Remove Jacket 1 from my cart")).toHaveProperty("clarify");
+});

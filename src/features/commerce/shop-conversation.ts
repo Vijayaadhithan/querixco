@@ -22,6 +22,7 @@ const limit = 20;
 type List = "cart" | "wishlist";
 export type ShopTurn =
   | { changes: BasketChange[]; result_id?: number }
+  | { empty_cart: true }
   | {
       source: List;
       when?: "current" | "previous_chat" | "yesterday";
@@ -135,6 +136,16 @@ export function interpretShopTurn(
     .toLowerCase()
     .replace(/[.!?]+$/, "")
     .replace(/^latest\s*[-–:]?\s*/, "");
+  const command = text
+    .replace(/^(?:(?:please|can you|could you|i want to)\s+)+/, "")
+    .replace(/,?\s+please$/, "");
+  if (
+    /^(?:empty|clear) (?:my |the )?(?:entire |whole )?cart$/.test(command) ||
+    /^(?:remove|delete) (?:everything|all(?: (?:items|products))?) (?:from|in) (?:my |the )?cart$/.test(
+      command,
+    )
+  )
+    return { empty_cart: true };
   if (/^(?:open (?:my |the )?|my )?wish\s*list$/.test(text)) return { source: "wishlist" };
   if (/^(?:open (?:my |the )?|my )?cart$/.test(text)) return { source: "cart" };
   const list =
@@ -221,10 +232,17 @@ export function interpretShopTurn(
 
   if (["remove", "delete", "take", "unsave"].includes(verb)) {
     if (list === "cart") {
-      const target = cartLine(reference, basket.cart);
-      return target
-        ? { changes: [{ action: "remove", product_id: target.product_id, sku: target.sku }] }
-        : { clarify: "Which item should I remove? Use its name or number from your cart." };
+      const indexes = positions(reference);
+      const targets = indexes.length
+        ? indexes.map((index) => basket.cart[index - 1])
+        : [cartLine(reference, basket.cart)];
+      if (!targets.every((target) => target !== undefined))
+        return {
+          clarify: "Which items should I remove? Use the names or numbers shown in your cart.",
+        };
+      return {
+        changes: targets.map(({ product_id, sku }) => ({ action: "remove", product_id, sku })),
+      };
     }
     const indexes = positions(reference);
     const item =

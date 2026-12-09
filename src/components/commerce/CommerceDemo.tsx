@@ -68,7 +68,7 @@ import "./shopping-workspace.css";
 import "./storefront.css";
 import { StoreHeader, CatalogBrowse, Shortlist } from "./Storefront";
 import { ShopContext } from "./ShopContext";
-import { BasketDialog, ChatVariantDialog, VariantDialog } from "./ShopBasket";
+import { BasketDialog, ChatVariantDialog, EmptyCartDialog, VariantDialog } from "./ShopBasket";
 import {
   sendShopTurn,
   useShopBasket,
@@ -179,6 +179,7 @@ export function CommerceDemo({
     variants: VariantRequirement[];
   } | null>(null);
   const [basketPanel, setBasketPanel] = useState<"cart" | "wishlist" | null>(null);
+  const [emptyCart, setEmptyCart] = useState<{ message?: string } | null>(null);
   const [variantPick, setVariantPick] = useState<{ product: Product; move: boolean } | null>(null);
   const [loadingVariant, setLoadingVariant] = useState(false);
   const variantRequest = useRef(false);
@@ -1027,7 +1028,8 @@ export function CommerceDemo({
       }
       shopTurnRetry.current = null;
       setCartResponse(result, message, operationId);
-      if ("changes" in turn) await basket.load();
+      if ("changes" in turn || "empty_cart" in turn) await basket.load();
+      return true;
     } catch (cause) {
       setShopPrompt(
         cause instanceof Error ? cause.message : "Could not complete the shopping request.",
@@ -1036,6 +1038,14 @@ export function CommerceDemo({
       lock.current = false;
       setBusy(false);
     }
+  }
+
+  async function confirmEmptyCart() {
+    if (!emptyCart || basket.busy || lock.current) return;
+    const cleared = emptyCart.message
+      ? await runBasketTurn(emptyCart.message, { empty_cart: true })
+      : await basket.change({ action: "empty_cart" }, "Your cart is empty.");
+    if (cleared) setEmptyCart(null);
   }
 
   function setCartResponse(
@@ -1103,6 +1113,8 @@ export function CommerceDemo({
           setShopPrompt("Wait for the latest result to finish, then send this request again.");
         } else if ("clarify" in intent) {
           setShopPrompt(intent.clarify);
+        } else if ("empty_cart" in intent) {
+          setEmptyCart({ message: draft.trim() });
         } else {
           void runBasketTurn(draft.trim(), intent);
         }
@@ -1286,6 +1298,18 @@ export function CommerceDemo({
             onClose={() => setBasketPanel(null)}
             onCart={() => setBasketPanel("cart")}
             onMove={(product) => void addToBasket(product, true)}
+            onEmpty={() => {
+              basket.setError("");
+              setEmptyCart({});
+            }}
+          />
+        )}
+        {persistentShop && emptyCart && (
+          <EmptyCartDialog
+            busy={basket.busy || Boolean(emptyCart.message && busy)}
+            error={emptyCart.message ? shopPrompt : basket.error}
+            onClose={() => setEmptyCart(null)}
+            onConfirm={() => void confirmEmptyCart()}
           />
         )}
         {chatVariantPick && (

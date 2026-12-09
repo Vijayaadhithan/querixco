@@ -23,12 +23,14 @@ export function BasketDialog({
   onClose,
   onCart,
   onMove,
+  onEmpty,
 }: {
   panel: "wishlist" | "cart";
   basket: ReturnType<typeof useShopBasket>;
   onClose: () => void;
   onCart: () => void;
   onMove: (product: Product) => void;
+  onEmpty: () => void;
 }) {
   const [detail, setDetail] = useState<Product | null>(null);
   const labelId = useId();
@@ -155,13 +157,16 @@ export function BasketDialog({
           <>
             {lines.length ? (
               <ul className="store-basket-items">
-                {lines.map((line) => {
+                {lines.map((line, index) => {
                   const name = line.product?.title ?? line.title;
                   const maximum = Math.min(50, line.available_quantity);
                   return (
                     <li className="store-basket-row" key={`${line.product_id}:${line.sku}`}>
                       <div className="store-basket-listing">
-                        <strong>{name}</strong>
+                        <strong>
+                          <span className="store-basket-position">#{index + 1}</span>
+                          {name}
+                        </strong>
                         <p>
                           {variantLabel(line.options)}
                           {line.unit_price && ` · ${usd(line.unit_price)} each`}
@@ -205,7 +210,7 @@ export function BasketDialog({
                         {line.line_total && <strong>{usd(line.line_total)}</strong>}
                         <button
                           type="button"
-                          className="store-basket-remove"
+                          className="store-basket-remove store-basket-remove-label"
                           disabled={basket.busy}
                           aria-label={`Remove ${name} from cart`}
                           onClick={() =>
@@ -215,7 +220,7 @@ export function BasketDialog({
                             )
                           }
                         >
-                          <Trash2 size={16} aria-hidden="true" />
+                          Remove
                         </button>
                       </div>
                     </li>
@@ -232,8 +237,58 @@ export function BasketDialog({
                 <small>Historical USD prices · Demo inventory</small>
               </div>
             )}
+            {lines.length > 0 && (
+              <button
+                type="button"
+                className="store-basket-clear"
+                disabled={basket.busy}
+                onClick={onEmpty}
+              >
+                Empty cart
+              </button>
+            )}
           </>
         )}
+      </div>
+    </PortalDialog>
+  );
+}
+
+export function EmptyCartDialog({
+  busy,
+  error,
+  onClose,
+  onConfirm,
+}: {
+  busy: boolean;
+  error: string;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const labelId = useId();
+  return (
+    <PortalDialog busy={busy} onClose={onClose} labelId={labelId}>
+      <div className="store-modal">
+        <h2 id={labelId}>Empty your cart?</h2>
+        <p>This removes every item from your cart. Your wishlist stays saved.</p>
+        {error && (
+          <p className="store-basket-alert" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="store-basket-confirm-actions">
+          <button type="button" className="store-basket-cancel" disabled={busy} onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="portal-primary portal-danger"
+            disabled={busy}
+            onClick={onConfirm}
+          >
+            {busy ? "Emptying…" : "Empty cart"}
+          </button>
+        </div>
       </div>
     </PortalDialog>
   );

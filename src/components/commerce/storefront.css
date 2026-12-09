@@ -1711,6 +1711,39 @@
   min-width: 22px;
   text-align: center;
 }
+.store-basket-position {
+  margin-inline-end: 6px;
+  color: var(--c-muted);
+  font-size: 12px;
+}
+.store-basket-remove.store-basket-remove-label,
+.store-basket-clear {
+  width: auto;
+  min-height: 40px;
+  padding-inline: 10px;
+  border: 1px solid var(--c-line);
+  border-radius: 6px;
+  background: var(--c-paper);
+  color: var(--c-danger);
+}
+.store-basket-clear {
+  margin-block-start: 16px;
+}
+.store-basket-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-block-start: 16px;
+}
+.store-basket-cancel {
+  min-height: 40px;
+  padding-inline: 14px;
+  border: 1px solid var(--c-line);
+  border-radius: 6px;
+  background: var(--c-paper);
+  color: var(--c-ink);
+}
 .store-basket-subtotal {
   display: grid;
   grid-template-columns: 1fr auto;
