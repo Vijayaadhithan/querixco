@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  ChevronDown,
   LoaderCircle,
   MessageSquare,
   PanelLeftClose,
@@ -33,11 +34,14 @@ export function ConversationHistory({
   error,
   hasMore,
   activeId,
+  requests,
+  selectedRequestId,
   openingId,
   disabled,
   storefront,
   departments,
   onOpen,
+  onJump,
   onDelete,
   onClose,
   onRefresh,
@@ -49,11 +53,14 @@ export function ConversationHistory({
   error: string;
   hasMore: boolean;
   activeId?: string;
+  requests: { id: string | number; label: string }[];
+  selectedRequestId?: string | number;
   openingId: string | null;
   disabled: boolean;
   storefront: StorefrontID;
   departments: readonly StorefrontID[];
-  onOpen: (id: string) => void;
+  onOpen: (id: string, keepHistoryOpen?: boolean) => void;
+  onJump: (id: string | number) => void;
   onDelete: (item: SavedConversation) => void;
   onClose: () => void;
   onRefresh: () => void;
@@ -79,62 +86,115 @@ export function ConversationHistory({
 
   const groups = new Map<string, SavedConversation[]>();
   const [manage, setManage] = useState(false);
+  const [collapsedId, setCollapsedId] = useState<string>();
   const emptyChats = items.filter((item) => item.is_empty);
   const conversations = items.filter((item) => !item.is_empty);
   for (const item of conversations) {
     const label = groupDate(item.updated_at);
     groups.set(label, [...(groups.get(label) ?? []), item]);
   }
-  const renderRow = (item: SavedConversation) => (
-    <li className="chat-history-row" key={item.id}>
-      <button
-        className="chat-history-item"
-        aria-current={activeId === item.id ? "true" : undefined}
-        aria-label={`Open chat: ${item.title || "Untitled conversation"}`}
-        title={item.title || "Untitled conversation"}
-        disabled={disabled}
-        onClick={() => onOpen(item.id)}
-      >
-        {openingId === item.id ? (
-          <LoaderCircle size={15} className="commerce-spin" />
-        ) : (
-          <MessageSquare size={15} />
+  function renderRow(item: SavedConversation) {
+    const active = activeId === item.id;
+    const showRequests = active && requests.length > 0 && collapsedId !== item.id;
+    const title = item.title || "Untitled chat";
+    const requestListId = `chat-requests-${item.id}`;
+    return (
+      <li className="chat-history-entry" key={item.id}>
+        <div className="chat-history-row" data-has-requests={!item.is_empty || undefined}>
+          <button
+            className="chat-history-item"
+            aria-current={activeId === item.id ? "true" : undefined}
+            aria-label={`Open chat: ${item.title || "Untitled conversation"}`}
+            title={item.title || "Untitled conversation"}
+            disabled={disabled}
+            onClick={() => onOpen(item.id)}
+          >
+            {openingId === item.id ? (
+              <LoaderCircle size={15} className="commerce-spin" />
+            ) : (
+              <MessageSquare size={15} />
+            )}
+            <span className="chat-history-label">
+              <span>
+                {item.is_empty
+                  ? "Empty chat"
+                  : item.title === "Querix shopping demo"
+                    ? "Untitled chat"
+                    : item.title || "Untitled chat"}
+              </span>
+              <time dateTime={item.updated_at}>
+                {new Date(item.updated_at).toLocaleString(undefined, {
+                  month: "short",
+                  day: "numeric",
+                  hour: "numeric",
+                  minute: "2-digit",
+                })}
+              </time>
+            </span>
+          </button>
+          {!item.is_empty && (
+            <button
+              type="button"
+              className="chat-history-requests-toggle"
+              aria-expanded={showRequests}
+              aria-controls={active && requests.length ? requestListId : undefined}
+              aria-label={`${showRequests ? "Hide" : "Show"} requests in ${title}`}
+              title={`${showRequests ? "Hide" : "Show"} requests`}
+              disabled={disabled}
+              onClick={() => {
+                if (active) setCollapsedId(showRequests ? item.id : undefined);
+                else {
+                  setCollapsedId(undefined);
+                  onOpen(item.id, true);
+                }
+              }}
+            >
+              <ChevronDown size={15} aria-hidden="true" />
+            </button>
+          )}
+          <details className="chat-history-menu">
+            <summary aria-label={`Chat options: ${item.title || "Untitled chat"}`}>
+              <Ellipsis size={17} />
+            </summary>
+            <button
+              disabled={disabled}
+              aria-label={`Delete chat: ${item.title || "Untitled chat"}`}
+              onClick={(event) => {
+                event.currentTarget.closest("details")!.open = false;
+                onDelete(item);
+              }}
+            >
+              <Trash2 size={14} /> Delete chat
+            </button>
+          </details>
+        </div>
+        {active && requests.length > 0 && (
+          <ul
+            id={requestListId}
+            className="chat-history-requests"
+            aria-label={`Requests in ${title}`}
+            hidden={!showRequests}
+          >
+            {requests.map(({ id, label }) => (
+              <li key={id}>
+                <button
+                  type="button"
+                  aria-current={id === selectedRequestId ? "location" : undefined}
+                  title={label}
+                  onClick={() => {
+                    dialog.current?.close();
+                    onJump(id);
+                  }}
+                >
+                  {label}
+                </button>
+              </li>
+            ))}
+          </ul>
         )}
-        <span className="chat-history-label">
-          <span>
-            {item.is_empty
-              ? "Empty chat"
-              : item.title === "Querix shopping demo"
-                ? "Untitled chat"
-                : item.title || "Untitled chat"}
-          </span>
-          <time dateTime={item.updated_at}>
-            {new Date(item.updated_at).toLocaleString(undefined, {
-              month: "short",
-              day: "numeric",
-              hour: "numeric",
-              minute: "2-digit",
-            })}
-          </time>
-        </span>
-      </button>
-      <details className="chat-history-menu">
-        <summary aria-label={`Chat options: ${item.title || "Untitled chat"}`}>
-          <Ellipsis size={17} />
-        </summary>
-        <button
-          disabled={disabled}
-          aria-label={`Delete chat: ${item.title || "Untitled chat"}`}
-          onClick={(event) => {
-            event.currentTarget.closest("details")!.open = false;
-            onDelete(item);
-          }}
-        >
-          <Trash2 size={14} /> Delete chat
-        </button>
-      </details>
-    </li>
-  );
+      </li>
+    );
+  }
   const content = (
     <>
       <div className="chat-history-heading">

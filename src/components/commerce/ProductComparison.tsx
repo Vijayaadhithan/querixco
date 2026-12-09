@@ -153,6 +153,7 @@ export function ProductOptions({
   maximum,
   sample,
   storefrontResults = false,
+  prioritize = true,
   sort = "relevance",
   disabled,
   onDetails,
@@ -164,6 +165,7 @@ export function ProductOptions({
   maximum?: string | number | null;
   sample: boolean;
   storefrontResults?: boolean;
+  prioritize?: boolean;
   sort?: ProductSort;
   disabled: boolean;
   onDetails?: (p: Product) => void;
@@ -221,7 +223,7 @@ export function ProductOptions({
               product={product}
               sample={sample}
               catalog={storefrontResults && !details}
-              priority={storefrontResults && index === 0}
+              priority={storefrontResults && prioritize && index === 0}
               details={details}
               disabled={disabled}
               showFacts

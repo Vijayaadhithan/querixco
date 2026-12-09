@@ -1,3 +1,4 @@
+import { Brand } from "@/components/marketing/Brand";
 import { useState } from "react";
 import { useShop } from "./ShopContext";
 import { usePortalUser } from "@/features/commerce/portal-context";
@@ -220,7 +221,7 @@ export function AssistantResponse({
   actionable,
   previousGroups = [],
   placement = "inline",
-  showMatchNotes = true,
+  prioritize = true,
   sort = "relevance",
   resultTaskId,
   disabled,
@@ -231,8 +232,8 @@ export function AssistantResponse({
   sample: boolean;
   actionable: boolean;
   previousGroups?: Group[];
-  placement?: "inline" | "chat" | "results";
-  showMatchNotes?: boolean;
+  placement?: "inline" | "chat" | "timeline";
+  prioritize?: boolean;
   sort?: ProductSort;
   resultTaskId?: number;
   disabled: boolean;
@@ -240,7 +241,8 @@ export function AssistantResponse({
 }) {
   const portalUser = usePortalUser();
   const shop = useShop();
-  const storefrontResults = placement === "results" && Boolean(portalUser);
+  const timeline = placement === "timeline";
+  const storefrontResults = timeline && Boolean(portalUser);
   const groups = commerce
     ? latestGroups([{ id: "response", role: "assistant", content, commerce }])
     : [];
@@ -288,167 +290,153 @@ export function AssistantResponse({
       </div>
     );
   const hasProducts = groups.some((group) => group.products.length);
-  if (placement === "chat" || (storefrontResults && !hasProducts))
-    return <StorefrontReply content={content} commerce={commerce} groups={groups} />;
-  if (!hasProducts) return <p className="chat-prose">{content}</p>;
+  const reply = <StorefrontReply content={content} commerce={commerce} groups={groups} />;
+  if (placement === "chat") return reply;
+  if (!hasProducts && !timeline) return <p className="chat-prose">{content}</p>;
   return (
     <div className="chat-response-content">
-      {groups.map((group) => {
-        const earlier = previousGroups.find(
-          (g) =>
-            g.task_id === group.task_id &&
-            group.products.every((p) =>
-              g.products.some((candidate) => candidate.product_id === p.product_id),
-            ),
-        );
-        const choices = group.action === "compare" && earlier ? earlier.products : group.products;
-        const viewDetails = actionable
-          ? (product: Product) =>
-              onSend(
-                `Details about ${product.product_id.startsWith("sample:") ? (product.display_position ?? 1) : product.product_id} in task ${group.task_id}`,
-              )
-          : undefined;
-        const showSimilar =
-          actionable && !sample && group.action === "details"
+      {timeline && (
+        <div className="store-result-reply">
+          <span className="chat-avatar" aria-hidden="true">
+            <Brand markOnly />
+          </span>
+          <div>{reply}</div>
+        </div>
+      )}
+      {hasProducts &&
+        groups.map((group) => {
+          const earlier = previousGroups.find(
+            (g) =>
+              g.task_id === group.task_id &&
+              group.products.every((p) =>
+                g.products.some((candidate) => candidate.product_id === p.product_id),
+              ),
+          );
+          const choices = group.action === "compare" && earlier ? earlier.products : group.products;
+          const viewDetails = actionable
             ? (product: Product) =>
-                onSend(`More like ${product.product_id} in task ${group.task_id}`)
-            : undefined;
-        const optionsCount = group.products.length;
-        const hasResultList = optionsCount > 0 && group.action === "recommend";
-        const followUps = actionable && optionsCount > 0 && (
-          <div className="chat-suggestions">
-            {group.action === "compare" && (
-              <ComparePicker products={choices} group={group} disabled={disabled} onSend={onSend} />
-            )}
-            <MoreResults
-              group={group}
-              sample={sample}
-              fixedBatch={storefrontResults}
-              disabled={disabled}
-              onSend={onSend}
-            />
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={() => onSend(`Cheaper options for task ${group.task_id}`)}
-            >
-              Find cheaper options
-            </button>
-          </div>
-        );
-        const intro =
-          group.action === "compare"
-            ? "Here’s how these options compare."
-            : group.action === "details"
-              ? "Here are the details from the listing."
-              : (group.reply || content).split(/\n\s*1\./)[0];
-        const notice = storefrontResults
-          ? intro.replace(
-              /\s*Prices are historical USD[.;] (?:Stock is unverified|Inventory is simulated)\.?/gi,
-              "",
-            )
-          : intro;
-        const matchNotes = storefrontResults
-          ? replySentences(notice)
-              .filter((sentence) => listingLimit.test(sentence))
-              .join(" ")
-          : notice;
-        return (
-          <section
-            className="chat-product-response"
-            key={group.task_id}
-            hidden={resultTaskId !== undefined && resultTaskId !== group.task_id}
-            aria-label={group.query || "Product suggestions"}
-          >
-            {groups.length > 1 && resultTaskId === undefined && (
-              <h3>{group.query || `Task ${group.task_id}`}</h3>
-            )}
-            {placement === "inline" && <p className="chat-prose">{intro}</p>}
-            {placement === "results" &&
-              showMatchNotes &&
-              (storefrontResults && group.action === "clarify" ? (
-                <p className="shop-match-notice" role="note">
-                  {notice}
-                </p>
-              ) : (
-                listingLimit.test(matchNotes) && (
-                  <div className="shop-match-notice" role="note">
-                    <p>{matchNotes}</p>
-                    {storefrontResults && notice.trim() !== matchNotes && (
-                      <ReplyDetails text={notice.trim()} />
-                    )}
-                  </div>
+                onSend(
+                  `Details about ${product.product_id.startsWith("sample:") ? (product.display_position ?? 1) : product.product_id} in task ${group.task_id}`,
                 )
-              ))}
-            {hasResultList &&
-              (!storefrontResults || (groups.length > 1 && resultTaskId === undefined)) && (
-                <div className="chat-results-bar">
-                  <p className="chat-results-count">
-                    {optionsCount}{" "}
-                    {storefrontResults
-                      ? optionsCount === 1
-                        ? "result"
-                        : "results"
-                      : optionsCount === 1
-                        ? "option in this batch"
-                        : "options in this batch"}
-                  </p>
-                  {!storefrontResults && followUps}
-                </div>
+            : undefined;
+          const showSimilar =
+            actionable && !sample && group.action === "details"
+              ? (product: Product) =>
+                  onSend(`More like ${product.product_id} in task ${group.task_id}`)
+              : undefined;
+          const optionsCount = group.products.length;
+          const hasResultList = optionsCount > 0 && group.action === "recommend";
+          const followUps = actionable && optionsCount > 0 && (
+            <div className="chat-suggestions">
+              {group.action === "compare" && (
+                <ComparePicker
+                  products={choices}
+                  group={group}
+                  disabled={disabled}
+                  onSend={onSend}
+                />
               )}
-            {group.action === "compare" && (
-              <Comparison
-                products={group.products}
-                sample={sample}
-                disabled={disabled}
-                onDetails={viewDetails}
-              />
-            )}
-            {group.action !== "compare" && optionsCount > 0 && (
-              <ProductOptions
-                key={`${group.task_id}:${group.action}:${group.products.map((p) => p.product_id).join(",")}`}
-                maximum={
-                  commerce?.preferences.tasks.find((task) => task.id === group.task_id)?.filters
-                    .max_price
-                }
+              <MoreResults
                 group={group}
                 sample={sample}
-                storefrontResults={storefrontResults}
-                sort={sort}
+                fixedBatch={storefrontResults}
                 disabled={disabled}
-                onAsk={
-                  actionable && shop?.ask
-                    ? (product) => shop.ask!(product, group.task_id)
-                    : undefined
-                }
-                onDetails={showSimilar ? undefined : viewDetails}
-                onSimilar={showSimilar}
                 onSend={onSend}
               />
-            )}
-            {(!hasResultList || storefrontResults) && followUps}
-          </section>
-        );
-      })}
-      {content &&
-        (storefrontResults ? (
-          commerce?.action !== "recommend" &&
-          commerce?.action !== "multi" && <ReplyDetails text={content} />
-        ) : (
-          <details className="chat-full-response">
-            <summary>Read full listing explanation</summary>
-            <p className="chat-prose">{content}</p>
-          </details>
-        ))}
-      <p className="chat-evidence-note">
-        {sample
-          ? "Fictional sample products and prices."
-          : hasInventory
-            ? "Historical prices in USD · Simulated inventory"
-            : storefrontResults
-              ? "Stock and suitability are unverified."
-              : "Historical USD prices · Listing claims, not verified suitability or current stock."}
-      </p>
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => onSend(`Cheaper options for task ${group.task_id}`)}
+              >
+                Find cheaper options
+              </button>
+            </div>
+          );
+          const intro =
+            group.action === "compare"
+              ? "Here’s how these options compare."
+              : group.action === "details"
+                ? "Here are the details from the listing."
+                : (group.reply || content).split(/\n\s*1\./)[0];
+          return (
+            <section
+              className="chat-product-response"
+              key={group.task_id}
+              hidden={resultTaskId !== undefined && resultTaskId !== group.task_id}
+              aria-label={group.query || "Product suggestions"}
+            >
+              {groups.length > 1 && resultTaskId === undefined && (
+                <h3>{group.query || `Task ${group.task_id}`}</h3>
+              )}
+              {placement === "inline" && <p className="chat-prose">{intro}</p>}
+              {hasResultList &&
+                (!storefrontResults || (groups.length > 1 && resultTaskId === undefined)) && (
+                  <div className="chat-results-bar">
+                    <p className="chat-results-count">
+                      {optionsCount}{" "}
+                      {storefrontResults
+                        ? optionsCount === 1
+                          ? "result"
+                          : "results"
+                        : optionsCount === 1
+                          ? "option in this batch"
+                          : "options in this batch"}
+                    </p>
+                    {!storefrontResults && followUps}
+                  </div>
+                )}
+              {group.action === "compare" && (
+                <Comparison
+                  products={group.products}
+                  sample={sample}
+                  disabled={disabled}
+                  onDetails={viewDetails}
+                />
+              )}
+              {group.action !== "compare" && optionsCount > 0 && (
+                <ProductOptions
+                  key={`${group.task_id}:${group.action}:${group.products.map((p) => p.product_id).join(",")}`}
+                  maximum={
+                    commerce?.preferences.tasks.find((task) => task.id === group.task_id)?.filters
+                      .max_price
+                  }
+                  group={group}
+                  sample={sample}
+                  storefrontResults={storefrontResults}
+                  prioritize={prioritize}
+                  sort={sort}
+                  disabled={disabled}
+                  onAsk={
+                    actionable && shop?.ask
+                      ? (product) => shop.ask!(product, group.task_id)
+                      : undefined
+                  }
+                  onDetails={showSimilar ? undefined : viewDetails}
+                  onSimilar={showSimilar}
+                  onSend={onSend}
+                />
+              )}
+              {(!hasResultList || storefrontResults) && followUps}
+            </section>
+          );
+        })}
+      {content && !timeline && (
+        <details className="chat-full-response">
+          <summary>Read full listing explanation</summary>
+          <p className="chat-prose">{content}</p>
+        </details>
+      )}
+      {hasProducts && (
+        <p className="chat-evidence-note">
+          {sample
+            ? "Fictional sample products and prices."
+            : hasInventory
+              ? "Historical prices in USD · Simulated inventory"
+              : storefrontResults
+                ? "Stock and suitability are unverified."
+                : "Historical USD prices · Listing claims, not verified suitability or current stock."}
+        </p>
+      )}
     </div>
   );
 }

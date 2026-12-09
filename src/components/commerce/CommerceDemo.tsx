@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
@@ -47,6 +48,7 @@ import {
   latestGroups,
   type Conversation,
   type Group,
+  type Message,
 } from "@/features/commerce/model";
 import { sampleTurn } from "@/features/commerce/sample";
 import { PortalAccountBar } from "./Portal";
@@ -73,6 +75,16 @@ type Mode = "sample" | "live";
 type ProductQuestion = { product: Product; taskId: number };
 type Operation = { key: string; message: string; requestText?: string };
 type Pending = Operation & { sessionId?: string; following?: Operation[] };
+type ShoppingTurn = {
+  id: Message["id"];
+  prompt?: string;
+  reply?: Message;
+  previousGroups: Group[];
+};
+
+function turnAnchor(id: Message["id"]) {
+  return `shopping-turn-${id}`;
+}
 
 const MODE_KEY = "querix-commerce-mode-v1"; // gitleaks:allow -- non-secret browser storage name
 function restorePending(sessionId?: string, storageKey = PENDING_KEY): Pending | null {
@@ -175,7 +187,10 @@ export function CommerceDemo({
     storefront ? "results" : "chat",
   );
   const [catalogView, setCatalogView] = useState(Boolean(homeDepartments && portalUser));
-  const [closedInspectionId, setClosedInspectionId] = useState<string | number | null>(null);
+  const [turnJump, setTurnJump] = useState<{ id: Message["id"]; focus: boolean } | null>(null);
+  const handledTurnJump = useRef<typeof turnJump>(null);
+  const selectedTurnId = turnJump?.id;
+  const [awayFromLatestResult, setAwayFromLatestResult] = useState(false);
   const [awayFromBottom, setAwayFromBottom] = useState(false);
   const inFlight = useRef<Pending | null>(null);
   const queuedReference = useRef<Commerce | null>(null);
@@ -191,12 +206,11 @@ export function CommerceDemo({
   const resultsHeading = useRef<HTMLHeadingElement>(null);
   const focusResultsHeading = useRef(false);
   const resultsScroll = useRef<HTMLDivElement>(null);
+  const pendingResultTurn = useRef<Message["id"] | null>(null);
+  const historyReading = useRef(false);
   const resultPositions = useRef(new Map<string, number>());
   const newestFirst = [...state.messages].reverse();
   const lastResponse = newestFirst.find((message) => message.commerce);
-  const lastReply = newestFirst.find(
-    (message) => message.role === "assistant" && !message.superseded,
-  );
   const lastProductResponse = newestFirst.find((message) => message.commerce?.products.length);
   const tasks = state.preferences.tasks;
   const lastBatch = newestFirst.find(
@@ -210,16 +224,6 @@ export function CommerceDemo({
       ? streamCommerce
       : null;
   const resultBatch = provisionalBatch ?? lastBatch?.commerce;
-  const inspection =
-    !provisionalBatch &&
-    lastProductResponse &&
-    (!lastBatch || newestFirst.indexOf(lastProductResponse) < newestFirst.indexOf(lastBatch)) &&
-    lastProductResponse?.id !== closedInspectionId &&
-    (lastProductResponse?.commerce?.action === "details" ||
-      lastProductResponse?.commerce?.action === "compare" ||
-      (!portalUser && lastProductResponse?.commerce?.action === "answer"))
-      ? lastProductResponse
-      : null;
   const resultHeading =
     resultBatch?.groups?.length === 1
       ? resultBatch.groups[0].query
@@ -229,7 +233,7 @@ export function CommerceDemo({
             (task) => task.id === resultBatch.preferences.active_task_id,
           )?.query;
   const resultCount = resultBatch?.products.length ?? 0;
-  const showCatalog = catalogView || (!resultBatch && !inspection);
+  const showCatalog = catalogView || (!state.messages.length && !pending);
   const showCollections = showCatalog && Boolean(portalUser || (initialized && state.sessionId));
   const resultGroups = resultBatch?.groups ?? [];
   const selectedGroup =
@@ -238,26 +242,28 @@ export function CommerceDemo({
       : undefined;
   const visibleCount = selectedGroup?.products.length ?? resultCount;
   const resultView = showCatalog ? "catalog" : `results:${selectedGroup?.task_id ?? "all"}`;
-  const browsingFromChat = showCatalog && Boolean(resultBatch || inspection);
+  const browsingFromChat = showCatalog && Boolean(state.messages.length || pending);
   const searchNeedsReply =
     !busy && Boolean(error || pending || lastResponse?.commerce?.action === "clarify");
-  const showFacets = Boolean(
-    portalUser && !showCatalog && !inspection && resultBatch && tasks.length,
-  );
-  const showResultReply =
-    lastReply &&
-    !busy &&
-    !openingId &&
-    !error &&
-    !pending &&
-    (!showCatalog ||
-      !resultBatch ||
-      lastReply.commerce?.action === "clarify" ||
-      lastReply.commerce?.handoff?.targets.length);
+  const showFacets = Boolean(portalUser && !showCatalog && resultBatch && tasks.length);
 
   function rememberResultPosition() {
     if (workspaceView === "results" && resultsScroll.current && !resultsScroll.current.hidden)
       resultPositions.current.set(resultView, resultsScroll.current.scrollTop);
+  }
+
+  function updateResultPosition() {
+    rememberResultPosition();
+    const scroll = resultsScroll.current;
+    const latest =
+      latestVisibleTurnId == null ? null : document.getElementById(turnAnchor(latestVisibleTurnId));
+    const readingOlder = Boolean(
+      latest &&
+      scroll?.contains(latest) &&
+      latest.getBoundingClientRect().top >= scroll.getBoundingClientRect().bottom - 24,
+    );
+    historyReading.current = readingOlder;
+    setAwayFromLatestResult(readingOlder);
   }
 
   function openResults() {
@@ -269,6 +275,11 @@ export function CommerceDemo({
   function chooseResultGroup(taskId: number | null) {
     rememberResultPosition();
     setResultTaskId(taskId);
+    const nextView = `results:${taskId ?? "all"}`;
+    if (!resultPositions.current.has(nextView)) {
+      const activeTurn = turns.find((turn) => turn.reply === lastBatch);
+      pendingResultTurn.current = activeTurn?.id ?? null;
+    }
   }
 
   useLayoutEffect(() => {
@@ -278,7 +289,7 @@ export function CommerceDemo({
       focusResultsHeading.current = false;
       resultsHeading.current?.focus({ preventScroll: true });
     }
-  }, [resultView, openingId, inspection?.id, workspaceView]);
+  }, [resultView, openingId, workspaceView]);
 
   function focusComposer() {
     requestAnimationFrame(() => {
@@ -322,18 +333,63 @@ export function CommerceDemo({
     };
   }, [storefront]);
 
-  // Preserve the displayed choices for each turn, including restored conversations.
-  const choicesByTask = new Map<number, Group>();
-  const beforeTurn = state.messages.map((message) => {
-    const previous = [...choicesByTask.values()];
-    if (message.commerce)
-      for (const group of latestGroups([message])) {
-        if (group.products.length && group.action !== "compare" && group.action !== "details")
-          choicesByTask.set(group.task_id, group);
+  const { beforeTurn, latestChoices, turns } = useMemo(() => {
+    const choicesByTask = new Map<number, Group>();
+    const turns: ShoppingTurn[] = [];
+    const beforeTurn = state.messages.map((message) => {
+      const previous = [...choicesByTask.values()];
+      const turn = turns.at(-1);
+      if (message.role === "user") {
+        turns.push({
+          id: message.id,
+          prompt: shopperMessage(message.content, previous),
+          previousGroups: previous,
+        });
+      } else if (turn?.prompt !== undefined && !turn.reply) {
+        turn.reply = message;
+      } else {
+        turns.push({ id: message.id, reply: message, previousGroups: previous });
       }
-    return previous;
-  });
-  const latestChoices = [...choicesByTask.values()];
+      if (message.commerce) {
+        for (const group of latestGroups([message])) {
+          if (group.products.length && group.action !== "compare" && group.action !== "details")
+            choicesByTask.set(group.task_id, group);
+        }
+      }
+      return previous;
+    });
+    return { beforeTurn, latestChoices: [...choicesByTask.values()], turns };
+  }, [state.messages]);
+
+  const latestTurnId = turns.at(-1)?.id;
+  const pendingKeyForScroll = pending?.key;
+  const latestVisibleTurnId = pendingKeyForScroll ?? latestTurnId;
+  useLayoutEffect(() => {
+    const scroll = resultsScroll.current;
+    const jump = turnJump !== handledTurnJump.current ? turnJump : null;
+    const id = jump?.id ?? pendingResultTurn.current;
+    if (!scroll || openingId || showCatalog || workspaceView !== "results" || id == null) return;
+    const turn = document.getElementById(turnAnchor(id));
+    if (!turn || !scroll.contains(turn)) return;
+    scroll.scrollTop = Math.max(
+      0,
+      scroll.scrollTop + turn.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 12,
+    );
+    resultPositions.current.set(resultView, scroll.scrollTop);
+    pendingResultTurn.current = null;
+    handledTurnJump.current = turnJump;
+    if (jump?.focus)
+      turn.querySelector<HTMLElement>(".store-turn-query")?.focus({ preventScroll: true });
+  }, [
+    latestTurnId,
+    openingId,
+    pendingKeyForScroll,
+    resultView,
+    showCatalog,
+    turnJump,
+    workspaceView,
+  ]);
+
   const history = useConversationHistory(
     storefront,
     Boolean(portalUser && initialized && !busy && mode === "live"),
@@ -344,7 +400,7 @@ export function CommerceDemo({
     setShowHistory(false);
     historyToggle.current?.focus();
   }
-  function resetChatView() {
+  function resetChatView(closeMobileHistory = true) {
     followTail.current = true;
     landOnReply.current = false;
     setAwayFromBottom(false);
@@ -359,9 +415,12 @@ export function CommerceDemo({
     setResultSort("relevance");
     setResultTaskId(null);
     resultPositions.current.clear();
-    setClosedInspectionId(null);
+    pendingResultTurn.current = null;
+    historyReading.current = false;
+    setAwayFromLatestResult(false);
+    setTurnJump(null);
     setQuestion(null);
-    if (window.matchMedia?.("(max-width: 899px)").matches) closeHistory();
+    if (closeMobileHistory && window.matchMedia?.("(max-width: 899px)").matches) closeHistory();
   }
 
   useEffect(() => {
@@ -415,6 +474,11 @@ export function CommerceDemo({
             });
           const restored = await connectLive(storefront);
           if (disposed) return;
+          if (storefront) {
+            pendingResultTurn.current =
+              [...restored.messages].reverse().find((message) => message.role === "user")?.id ??
+              null;
+          }
           setState(restored);
           setPending(restorePending(restored.sessionId, pendingKey));
         }
@@ -607,9 +671,17 @@ export function CommerceDemo({
         sessionId: state.sessionId,
       };
       if (subject) setQuestion(null);
+      if (storefront) {
+        setCatalogView(false);
+        setWorkspaceView("results");
+        setTurnJump(null);
+        historyReading.current = false;
+        pendingResultTurn.current = operation.key;
+      }
       try {
         if (mode === "sample") {
           const next = sampleTurn(state, text);
+          pendingResultTurn.current = next.messages.at(-2)?.id ?? null;
           setState(next);
           try {
             localStorage.setItem(
@@ -689,20 +761,11 @@ export function CommerceDemo({
                   },
             );
             if (!next) {
-              if (
-                storefront &&
-                (["recommend", "multi"].includes(result.commerce.action) ||
-                  result.commerce.products.length)
-              ) {
-                setCatalogView(false);
-              }
-              if (storefront) {
-                resultPositions.current.clear();
-                if (resultsScroll.current) resultsScroll.current.scrollTop = 0;
-              }
+              if (storefront && !historyReading.current) pendingResultTurn.current = completed.key;
               break;
             }
             operation = { ...next, sessionId: completed.sessionId, following: remaining };
+            if (storefront && !historyReading.current) pendingResultTurn.current = next.key;
             savePending(operation);
             setStreamText("");
             setStreamCommerce(null);
@@ -792,11 +855,19 @@ export function CommerceDemo({
       setBusy(false);
     }
   }
-  async function resume(id: string) {
+  function jumpToTurn(id: Message["id"]) {
+    rememberResultPosition();
+    historyReading.current = true;
+    setTurnJump({ id, focus: true });
+    setCatalogView(false);
+    setWorkspaceView("results");
+  }
+  async function resume(id: string, keepHistoryOpen = false) {
     if (!storefront || lock.current) return;
     if (id === state.conversationId) {
-      if (window.matchMedia?.("(max-width: 899px)").matches) closeHistory();
-      returnToChat();
+      if (!keepHistoryOpen && window.matchMedia?.("(max-width: 899px)").matches) closeHistory();
+      if (latestTurnId != null) jumpToTurn(latestTurnId);
+      else returnToChat();
       return;
     }
     lock.current = true;
@@ -808,10 +879,19 @@ export function CommerceDemo({
       await openLive(id, storefront);
       setCatalogView(false);
       savePending(null);
-      resetChatView();
+      resetChatView(!keepHistoryOpen);
       setState(EMPTY_CONVERSATION);
-      setState(await connectLive(storefront));
-      returnToChat();
+      const restored = await connectLive(storefront);
+      setState(restored);
+      const latestPrompt = [...restored.messages]
+        .reverse()
+        .find((message) => message.role === "user");
+      if (latestPrompt && !keepHistoryOpen) jumpToTurn(latestPrompt.id);
+      else if (restored.messages.length) {
+        pendingResultTurn.current = latestPrompt?.id ?? restored.messages.at(-1)?.id ?? null;
+        if (latestPrompt) setTurnJump({ id: latestPrompt.id, focus: false });
+        setWorkspaceView("results");
+      } else returnToChat();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not open conversation");
     } finally {
@@ -895,25 +975,6 @@ export function CommerceDemo({
       />
     </aside>
   );
-  const resultReply = showResultReply && (
-    <aside className="store-result-reply" aria-label="Latest reply from Querix">
-      <span className="chat-avatar" aria-hidden="true">
-        <Brand markOnly />
-      </span>
-      <div>
-        <AssistantResponse
-          content={lastReply.content}
-          commerce={lastReply.commerce}
-          placement="chat"
-          sample={mode === "sample"}
-          actionable={false}
-          disabled={composerDisabled}
-          onSend={(text) => void send(text)}
-        />
-      </div>
-    </aside>
-  );
-
   return (
     <ShopContext.Provider
       value={{
@@ -992,7 +1053,15 @@ export function CommerceDemo({
               disabled={busy}
               storefront={storefront}
               departments={portalUser.storefronts}
-              onOpen={(id) => void resume(id)}
+              requests={turns.flatMap(({ id, prompt }) =>
+                prompt === undefined ? [] : [{ id, label: prompt }],
+              )}
+              selectedRequestId={selectedTurnId}
+              onOpen={(id, keepHistoryOpen) => void resume(id, keepHistoryOpen)}
+              onJump={(id) => {
+                if (window.matchMedia?.("(max-width: 899px)").matches) setShowHistory(false);
+                jumpToTurn(id);
+              }}
               onDelete={(item) => {
                 setDeleteTarget(item);
                 if (window.matchMedia?.("(max-width: 899px)").matches) closeHistory();
@@ -1134,17 +1203,10 @@ export function CommerceDemo({
                     {!showCollections && (
                       <div className="store-search-heading">
                         <h2 ref={resultsHeading} tabIndex={-1}>
-                          {inspection?.commerce?.action === "compare"
-                            ? "Comparison"
-                            : inspection?.commerce?.action === "answer"
-                              ? "Listing evidence"
-                              : inspection
-                                ? "Listing details"
-                                : resultBatch
-                                  ? resultHeading || "Search results"
-                                  : "Discover"}
+                          {resultHeading ||
+                            (resultBatch ? "Search results" : "Shopping conversation")}
                         </h2>
-                        {resultBatch && !inspection && (
+                        {resultBatch && (
                           <p>
                             {selectedGroup && visibleCount !== resultCount
                               ? `${visibleCount} of ${resultCount} results`
@@ -1163,7 +1225,6 @@ export function CommerceDemo({
                     {workspaceView === "results" &&
                       portalUser &&
                       !showCatalog &&
-                      !inspection &&
                       resultCount > 1 && (
                         <label className="store-result-sort">
                           <span aria-hidden="true">Sort by</span>
@@ -1286,7 +1347,7 @@ export function CommerceDemo({
                     </div>
                   </div>
                   <div className="store-results-pane" hidden={workspaceView === "chat"}>
-                    {!showCatalog && !inspection && resultGroups.length > 1 && (
+                    {!showCatalog && resultGroups.length > 1 && (
                       <div className="store-result-groups" role="group" aria-label="Result groups">
                         <button
                           type="button"
@@ -1341,55 +1402,120 @@ export function CommerceDemo({
                       <div
                         ref={resultsScroll}
                         className="shop-results-scroll"
-                        onScroll={rememberResultPosition}
-                        hidden={Boolean((!showCatalog && inspection) || openingId)}
+                        onScroll={updateResultPosition}
+                        hidden={Boolean(openingId)}
                       >
-                        {!showCatalog && resultBatch ? (
-                          <div className={portalUser ? "store-search-results" : undefined}>
-                            {showFacets && (
-                              <ShoppingFacets
-                                current={state.preferences}
-                                taskId={selectedGroup?.task_id}
-                                messages={state.messages}
-                                disabled={busy || Boolean(pending)}
-                                onSend={(text) => void send(text)}
-                              />
+                        {!showCatalog ? (
+                          <div className="store-timeline" role="log" aria-label="Shopping timeline">
+                            {turns.map((turn) => {
+                              const reply = turn.reply;
+                              const activeBatch = Boolean(
+                                reply && reply === lastBatch && !provisionalBatch,
+                              );
+                              const showFilters = activeBatch && showFacets;
+                              const response = reply && (
+                                <div className={portalUser ? "store-search-results" : undefined}>
+                                  {showFilters && (
+                                    <ShoppingFacets
+                                      current={state.preferences}
+                                      taskId={selectedGroup?.task_id}
+                                      messages={state.messages}
+                                      disabled={busy || Boolean(pending)}
+                                      onSend={(text) => void send(text)}
+                                    />
+                                  )}
+                                  <div className="store-result-products">
+                                    <AssistantResponse
+                                      content={reply.content}
+                                      commerce={reply.commerce}
+                                      placement="timeline"
+                                      previousGroups={turn.previousGroups}
+                                      resultTaskId={
+                                        activeBatch ? selectedGroup?.task_id : undefined
+                                      }
+                                      sort={activeBatch ? resultSort : "relevance"}
+                                      actionable={
+                                        !reply.superseded &&
+                                        (activeBatch || reply === lastProductResponse)
+                                      }
+                                      prioritize={activeBatch}
+                                      sample={mode === "sample"}
+                                      disabled={busy || Boolean(pending)}
+                                      onSend={(text) => void send(text)}
+                                    />
+                                  </div>
+                                </div>
+                              );
+                              return (
+                                <article
+                                  key={turn.id}
+                                  id={turnAnchor(turn.id)}
+                                  className="store-turn"
+                                >
+                                  {turn.prompt !== undefined && (
+                                    <h3 className="store-turn-query" tabIndex={-1}>
+                                      {turn.prompt}
+                                    </h3>
+                                  )}
+                                  {reply?.superseded ? (
+                                    <details className="chat-full-response">
+                                      <summary>Earlier response</summary>
+                                      {response}
+                                    </details>
+                                  ) : (
+                                    response
+                                  )}
+                                </article>
+                              );
+                            })}
+                            {pending && (
+                              <article id={turnAnchor(pending.key)} className="store-turn">
+                                <h3 className="store-turn-query" tabIndex={-1}>
+                                  {shopperMessage(pending.message, latestChoices)}
+                                </h3>
+                                {busy &&
+                                  (streamText || streamCommerce ? (
+                                    <div
+                                      className={
+                                        portalUser
+                                          ? "store-search-results store-result-products"
+                                          : "store-result-products"
+                                      }
+                                    >
+                                      <AssistantResponse
+                                        content={streamText}
+                                        commerce={streamCommerce}
+                                        placement="timeline"
+                                        resultTaskId={selectedGroup?.task_id}
+                                        sort={resultSort}
+                                        sample={false}
+                                        actionable={false}
+                                        disabled
+                                        onSend={() => undefined}
+                                      />
+                                    </div>
+                                  ) : (
+                                    <p className="chat-progress" role="status">
+                                      <LoaderCircle size={15} className="commerce-spin" />
+                                      {progress || "Connecting to your conversation…"}
+                                    </p>
+                                  ))}
+                                {pending.following?.map((item) => (
+                                  <p key={item.key} className="store-turn-queued">
+                                    <strong>Queued</strong> ·{" "}
+                                    {shopperMessage(item.message, latestChoices)}
+                                  </p>
+                                ))}
+                              </article>
                             )}
-                            <div className="store-result-products">
-                              <div aria-live="polite">
-                                {resultBatch.products.length > 0 || lastReply !== lastBatch
-                                  ? resultReply
-                                  : null}
-                              </div>
-                              <AssistantResponse
-                                content={provisionalBatch ? "" : (lastBatch?.content ?? "")}
-                                commerce={resultBatch}
-                                placement="results"
-                                showMatchNotes={
-                                  !portalUser || !resultReply || lastReply !== lastBatch
-                                }
-                                resultTaskId={selectedGroup?.task_id}
-                                sort={resultSort}
-                                actionable={!provisionalBatch}
-                                sample={mode === "sample"}
-                                disabled={busy || Boolean(pending)}
-                                onSend={(text) => void send(text)}
-                              />
-                            </div>
                           </div>
                         ) : showCollections ? (
-                          <>
-                            <div aria-live="polite">{resultReply}</div>
-                            <CatalogBrowse
-                              homeDepartments={homeDepartments}
-                              storefront={storefront!}
-                              disabled={composerDisabled || Boolean(pending)}
-                              onSearch={(text) => {
-                                setCatalogView(false);
-                                void send(text);
-                              }}
-                            />
-                          </>
+                          <CatalogBrowse
+                            homeDepartments={homeDepartments}
+                            storefront={storefront!}
+                            disabled={composerDisabled || Boolean(pending)}
+                            onSearch={(text) => void send(text)}
+                          />
                         ) : (
                           <div className="store-empty" role="status">
                             <ShoppingBag size={28} />
@@ -1403,29 +1529,6 @@ export function CommerceDemo({
                           </div>
                         )}
                       </div>
-                      {!showCatalog && inspection && !openingId && (
-                        <div className="shop-results-scroll shop-inspection" key={inspection.id}>
-                          <button
-                            type="button"
-                            className="shop-result-link"
-                            onClick={() => setClosedInspectionId(inspection.id)}
-                          >
-                            <ArrowRight className="shop-back-arrow" size={15} aria-hidden="true" />{" "}
-                            Back to results
-                          </button>
-                          <div aria-live="polite">{resultReply}</div>
-                          <AssistantResponse
-                            content={inspection.content}
-                            commerce={inspection.commerce}
-                            placement="results"
-                            previousGroups={latestChoices}
-                            sample={mode === "sample"}
-                            actionable
-                            disabled={busy || Boolean(pending)}
-                            onSend={(text) => void send(text)}
-                          />
-                        </div>
-                      )}
                     </div>
                   </div>
                 </>
@@ -1610,6 +1713,20 @@ export function CommerceDemo({
                 </Thread>
               </div>
               <div className="chat-composer-dock">
+                {section &&
+                  workspaceView === "results" &&
+                  !showCatalog &&
+                  latestVisibleTurnId != null &&
+                  (awayFromLatestResult ||
+                    (selectedTurnId != null && selectedTurnId !== latestVisibleTurnId)) && (
+                    <button
+                      className="chat-jump"
+                      aria-label="Jump to latest request"
+                      onClick={() => jumpToTurn(latestVisibleTurnId)}
+                    >
+                      <ArrowDown size={12} aria-hidden="true" /> Latest
+                    </button>
+                  )}
                 {awayFromBottom && (!section || workspaceView === "chat") && (
                   <button
                     className="chat-jump"
