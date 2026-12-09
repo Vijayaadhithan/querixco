@@ -576,6 +576,24 @@ it("lists the saved prompts and jumps to their original results without reopenin
   expect(client.openLive).not.toHaveBeenCalled();
   expect(client.sendLive).not.toHaveBeenCalled();
 
+  const scroll = element.querySelector(".shop-results-scroll")!;
+  vi.spyOn(scroll, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 900, 500));
+  const earlyBox = vi.spyOn(early, "getBoundingClientRect");
+  const currentBox = vi.spyOn(current, "getBoundingClientRect");
+  earlyBox.mockReturnValue(new DOMRect(0, -660, 900, 815));
+  currentBox.mockReturnValue(new DOMRect(0, 155, 900, 800));
+  await act(async () => scroll.dispatchEvent(new Event("scroll")));
+  expect(button("Under $50 instead").getAttribute("aria-current")).toBe("location");
+  expect(button("Running shoes under $80").hasAttribute("aria-current")).toBe(false);
+  expect(current.hasAttribute("data-current")).toBe(true);
+  expect(document.activeElement).toBe(early.querySelector("h3"));
+
+  earlyBox.mockReturnValue(new DOMRect(0, 110, 900, 750));
+  currentBox.mockReturnValue(new DOMRect(0, 860, 900, 800));
+  await act(async () => scroll.dispatchEvent(new Event("scroll")));
+  expect(button("Running shoes under $80").getAttribute("aria-current")).toBe("location");
+  expect(button("Under $50 instead").hasAttribute("aria-current")).toBe(false);
+
   await act(async () => button("Jump to latest request").click());
   expect(document.activeElement).toBe(current.querySelector("h3"));
 });

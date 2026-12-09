@@ -244,6 +244,9 @@
   background: var(--c-tint);
   color: var(--c-link);
 }
+.store-page .chat-history-requests button[aria-current="location"] {
+  font-weight: 650;
+}
 .store-page .chat-history-group .chat-history-requests {
   display: grid;
   gap: 2px;
@@ -572,6 +575,9 @@
   font-weight: 550;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.store-turn[data-current] .store-turn-query {
+  background: #dce9d9;
 }
 .store-turn-query:focus-visible {
   outline: 2px solid var(--c-accent);

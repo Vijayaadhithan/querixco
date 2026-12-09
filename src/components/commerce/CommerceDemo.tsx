@@ -187,9 +187,9 @@ export function CommerceDemo({
     storefront ? "results" : "chat",
   );
   const [catalogView, setCatalogView] = useState(Boolean(homeDepartments && portalUser));
-  const [turnJump, setTurnJump] = useState<{ id: Message["id"]; focus: boolean } | null>(null);
+  const [turnJump, setTurnJump] = useState<{ id: Message["id"] } | null>(null);
   const handledTurnJump = useRef<typeof turnJump>(null);
-  const selectedTurnId = turnJump?.id;
+  const [activeRequestId, setActiveRequestId] = useState<Message["id"]>();
   const [awayFromLatestResult, setAwayFromLatestResult] = useState(false);
   const [awayFromBottom, setAwayFromBottom] = useState(false);
   const inFlight = useRef<Pending | null>(null);
@@ -255,15 +255,30 @@ export function CommerceDemo({
   function updateResultPosition() {
     rememberResultPosition();
     const scroll = resultsScroll.current;
+    if (!scroll || scroll.hidden || showCatalog || workspaceView !== "results") return;
+
+    const viewport = scroll.getBoundingClientRect();
     const latest =
       latestVisibleTurnId == null ? null : document.getElementById(turnAnchor(latestVisibleTurnId));
     const readingOlder = Boolean(
-      latest &&
-      scroll?.contains(latest) &&
-      latest.getBoundingClientRect().top >= scroll.getBoundingClientRect().bottom - 24,
+      latest && latest.getBoundingClientRect().top >= viewport.bottom - 24,
     );
     historyReading.current = readingOlder;
     setAwayFromLatestResult(readingOlder);
+
+    // Keep the request active while its reply and product grid pass the reading line.
+    const readingLine = viewport.top + Math.min(72, viewport.height * 0.2);
+    let lower = 0;
+    let upper = requests.length;
+    while (lower < upper) {
+      const middle = Math.floor((lower + upper) / 2);
+      const top = document
+        .getElementById(turnAnchor(requests[middle].id))
+        ?.getBoundingClientRect().top;
+      if (top !== undefined && top <= readingLine) lower = middle + 1;
+      else upper = middle;
+    }
+    setActiveRequestId(requests[Math.max(0, lower - 1)]?.id);
   }
 
   function openResults() {
@@ -333,7 +348,7 @@ export function CommerceDemo({
     };
   }, [storefront]);
 
-  const { beforeTurn, latestChoices, turns } = useMemo(() => {
+  const { beforeTurn, latestChoices, requests, turns } = useMemo(() => {
     const choicesByTask = new Map<number, Group>();
     const turns: ShoppingTurn[] = [];
     const beforeTurn = state.messages.map((message) => {
@@ -358,7 +373,10 @@ export function CommerceDemo({
       }
       return previous;
     });
-    return { beforeTurn, latestChoices: [...choicesByTask.values()], turns };
+    const requests = turns.flatMap(({ id, prompt }) =>
+      prompt === undefined ? [] : [{ id, label: prompt }],
+    );
+    return { beforeTurn, latestChoices: [...choicesByTask.values()], requests, turns };
   }, [state.messages]);
 
   const latestTurnId = turns.at(-1)?.id;
@@ -378,8 +396,7 @@ export function CommerceDemo({
     resultPositions.current.set(resultView, scroll.scrollTop);
     pendingResultTurn.current = null;
     handledTurnJump.current = turnJump;
-    if (jump?.focus)
-      turn.querySelector<HTMLElement>(".store-turn-query")?.focus({ preventScroll: true });
+    if (jump) turn.querySelector<HTMLElement>(".store-turn-query")?.focus({ preventScroll: true });
   }, [
     latestTurnId,
     openingId,
@@ -418,6 +435,7 @@ export function CommerceDemo({
     pendingResultTurn.current = null;
     historyReading.current = false;
     setAwayFromLatestResult(false);
+    setActiveRequestId(undefined);
     setTurnJump(null);
     setQuestion(null);
     if (closeMobileHistory && window.matchMedia?.("(max-width: 899px)").matches) closeHistory();
@@ -475,9 +493,11 @@ export function CommerceDemo({
           const restored = await connectLive(storefront);
           if (disposed) return;
           if (storefront) {
-            pendingResultTurn.current =
-              [...restored.messages].reverse().find((message) => message.role === "user")?.id ??
-              null;
+            const latestPrompt = [...restored.messages]
+              .reverse()
+              .find((message) => message.role === "user");
+            pendingResultTurn.current = latestPrompt?.id ?? null;
+            setActiveRequestId(latestPrompt?.id);
           }
           setState(restored);
           setPending(restorePending(restored.sessionId, pendingKey));
@@ -682,6 +702,7 @@ export function CommerceDemo({
         if (mode === "sample") {
           const next = sampleTurn(state, text);
           pendingResultTurn.current = next.messages.at(-2)?.id ?? null;
+          if (storefront) setActiveRequestId(pendingResultTurn.current ?? undefined);
           setState(next);
           try {
             localStorage.setItem(
@@ -761,7 +782,10 @@ export function CommerceDemo({
                   },
             );
             if (!next) {
-              if (storefront && !historyReading.current) pendingResultTurn.current = completed.key;
+              if (storefront && !historyReading.current) {
+                pendingResultTurn.current = completed.key;
+                setActiveRequestId(completed.key);
+              }
               break;
             }
             operation = { ...next, sessionId: completed.sessionId, following: remaining };
@@ -857,8 +881,10 @@ export function CommerceDemo({
   }
   function jumpToTurn(id: Message["id"]) {
     rememberResultPosition();
-    historyReading.current = true;
-    setTurnJump({ id, focus: true });
+    historyReading.current = id !== latestVisibleTurnId;
+    setAwayFromLatestResult(historyReading.current);
+    setActiveRequestId(id);
+    setTurnJump({ id });
     setCatalogView(false);
     setWorkspaceView("results");
   }
@@ -889,7 +915,7 @@ export function CommerceDemo({
       if (latestPrompt && !keepHistoryOpen) jumpToTurn(latestPrompt.id);
       else if (restored.messages.length) {
         pendingResultTurn.current = latestPrompt?.id ?? restored.messages.at(-1)?.id ?? null;
-        if (latestPrompt) setTurnJump({ id: latestPrompt.id, focus: false });
+        setActiveRequestId(latestPrompt?.id);
         setWorkspaceView("results");
       } else returnToChat();
     } catch (cause) {
@@ -1053,10 +1079,8 @@ export function CommerceDemo({
               disabled={busy}
               storefront={storefront}
               departments={portalUser.storefronts}
-              requests={turns.flatMap(({ id, prompt }) =>
-                prompt === undefined ? [] : [{ id, label: prompt }],
-              )}
-              selectedRequestId={selectedTurnId}
+              requests={requests}
+              selectedRequestId={activeRequestId}
               onOpen={(id, keepHistoryOpen) => void resume(id, keepHistoryOpen)}
               onJump={(id) => {
                 if (window.matchMedia?.("(max-width: 899px)").matches) setShowHistory(false);
@@ -1451,6 +1475,7 @@ export function CommerceDemo({
                                   key={turn.id}
                                   id={turnAnchor(turn.id)}
                                   className="store-turn"
+                                  data-current={turn.id === activeRequestId || undefined}
                                 >
                                   {turn.prompt !== undefined && (
                                     <h3 className="store-turn-query" tabIndex={-1}>
@@ -1717,8 +1742,7 @@ export function CommerceDemo({
                   workspaceView === "results" &&
                   !showCatalog &&
                   latestVisibleTurnId != null &&
-                  (awayFromLatestResult ||
-                    (selectedTurnId != null && selectedTurnId !== latestVisibleTurnId)) && (
+                  awayFromLatestResult && (
                     <button
                       className="chat-jump"
                       aria-label="Jump to latest request"
