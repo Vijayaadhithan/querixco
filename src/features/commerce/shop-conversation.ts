@@ -122,6 +122,41 @@ function variantMatches(actual: string, requested: string) {
   return normalize(actual) === normalize(requested);
 }
 
+function shopMessage(message: string) {
+  return message
+    .normalize("NFKC")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/[.!?]+$/, "")
+    .replace(/^latest\b\s*[-–:]?\s*/, "");
+}
+
+const cartName = "(?:(?:my|the) )?(?:shopping )?cart";
+const emptyCartWording = new RegExp(
+  `^(?:(?:empty(?: out)?|clear(?: out)?) (?:(?:my|the) )?(?:entire |whole )?(?:shopping )?cart|(?:remove|delete) (?:everything|all(?: (?:items|products))?) (?:from|in) ${cartName})$`,
+);
+const cartItemsWording = new RegExp(
+  `^(?:remove|delete|take|unsave|empty|clear) (.+?) (?:from|in|out of|off) ${cartName}(?:[,.]? remove (?:it|them))?$`,
+);
+
+export function cartRemovalCommand(
+  message: string,
+): { type: "empty" } | { type: "remove"; reference?: string } | null {
+  const command = shopMessage(message)
+    .replace(/^(?:(?:please|can you|could you|i want to)[, ]+)+/, "")
+    .replace(/,? please$/, "")
+    .replace(/\bteh (?=(?:shopping )?cart\b)/, "the ")
+    .replace(/^remoe\b|\bremoe(?= (?:it|them)$)/, "remove");
+  if (!/^(?:empty|clear|remove|delete|take|unsave)\b/.test(command) || !/\bcart\b/.test(command))
+    return null;
+  if (emptyCartWording.test(command)) return { type: "empty" };
+  const reference = cartItemsWording.exec(command)?.[1];
+  const numbered = reference?.replace(/ (?:items|products)$/, "");
+  if (numbered && positions(numbered).length) return { type: "remove", reference: numbered };
+  return { type: "remove", reference };
+}
+
 export function interpretShopTurn(
   message: string,
   batches: ScopedBatch[],
@@ -131,21 +166,31 @@ export function interpretShopTurn(
   storefront?: StorefrontID,
   now = new Date(),
 ): ShopInterpretation {
-  const text = message
-    .trim()
-    .toLowerCase()
-    .replace(/[.!?]+$/, "")
-    .replace(/^latest\s*[-–:]?\s*/, "");
-  const command = text
-    .replace(/^(?:(?:please|can you|could you|i want to)\s+)+/, "")
-    .replace(/,?\s+please$/, "");
-  if (
-    /^(?:empty|clear) (?:my |the )?(?:entire |whole )?cart$/.test(command) ||
-    /^(?:remove|delete) (?:everything|all(?: (?:items|products))?) (?:from|in) (?:my |the )?cart$/.test(
-      command,
-    )
-  )
-    return { empty_cart: true };
+  const text = shopMessage(message);
+  const removal = cartRemovalCommand(message);
+  if (removal?.type === "empty") return { empty_cart: true };
+  if (removal) {
+    if (!removal.reference)
+      return {
+        clarify: "Say “Empty my cart” to clear it, or give the item numbers shown in your cart.",
+      };
+    if (!basket.cart.length) return { clarify: "Your cart is empty." };
+    const indexes = positions(removal.reference);
+    if (indexes.some((index) => index > basket.cart.length))
+      return {
+        clarify: `Your cart has ${basket.cart.length} ${basket.cart.length === 1 ? "item" : "items"}. Use only the numbers shown in your cart.`,
+      };
+    const targets = indexes.length
+      ? indexes.map((index) => basket.cart.at(index - 1))
+      : [cartLine(removal.reference, basket.cart)];
+    if (!targets.every((target) => target !== undefined))
+      return {
+        clarify: "Which items should I remove? Use the names or numbers shown in your cart.",
+      };
+    return {
+      changes: targets.map(({ product_id, sku }) => ({ action: "remove", product_id, sku })),
+    };
+  }
   if (/^(?:open (?:my |the )?|my )?wish\s*list$/.test(text)) return { source: "wishlist" };
   if (/^(?:open (?:my |the )?|my )?cart$/.test(text)) return { source: "cart" };
   const list =
@@ -231,19 +276,6 @@ export function interpretShopTurn(
     .trim();
 
   if (["remove", "delete", "take", "unsave"].includes(verb)) {
-    if (list === "cart") {
-      const indexes = positions(reference);
-      const targets = indexes.length
-        ? indexes.map((index) => basket.cart[index - 1])
-        : [cartLine(reference, basket.cart)];
-      if (!targets.every((target) => target !== undefined))
-        return {
-          clarify: "Which items should I remove? Use the names or numbers shown in your cart.",
-        };
-      return {
-        changes: targets.map(({ product_id, sku }) => ({ action: "remove", product_id, sku })),
-      };
-    }
     const indexes = positions(reference);
     const item =
       indexes.length === 1

@@ -57,6 +57,34 @@ async function start(cid: string) {
 }
 afterEach(() => vi.unstubAllGlobals());
 describe("commerce browser gateway", () => {
+  it.each([
+    ["empty the cart ", "Open Cart and choose Empty cart to confirm."],
+    [
+      "empty 1,2,3,4 items in teh cart remoe it",
+      "Open Cart to remove items by their cart numbers.",
+    ],
+  ])("stops cart commands from older clients before search: %s", async (message, error) => {
+    const cookie = await start(cidA);
+    const fetchMock = vi.fn();
+    mockUpstream(fetchMock);
+    const response = await handleCommerceRequest(
+      req(
+        "messages",
+        "POST",
+        cookie,
+        { message },
+        {
+          "idempotency-key": "test-old-cart",
+          accept: "text/event-stream",
+        },
+      ),
+      env,
+    );
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ error });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("keeps live mode explicitly unavailable without configuration", async () => {
     const result = await handleCommerceRequest(req("status"), {});
     expect(await result.json()).toEqual({ available: false });

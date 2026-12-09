@@ -1134,6 +1134,97 @@ it("starts with browsing and collapsed history, then connects store search to th
   expect(element.querySelectorAll(".shop-results .commerce-product").length).toBeGreaterThan(0);
 });
 
+it("keeps cart commands from entering product search through either input", async () => {
+  const products = SAMPLE_PRODUCTS.slice(0, 4);
+  const preferences = {
+    tasks: [{ id: 1, query: "cotton shirts for men", filters: {} }],
+    active_task_id: 1,
+  };
+  const searchResult = { action: "recommend", products, preferences };
+  vi.mocked(client.sendLive).mockResolvedValue({
+    message_id: 2,
+    reply: "Four cotton shirts.",
+    commerce: searchResult,
+  });
+  const changes: Record<string, unknown>[] = [];
+  const initialCart = [products[0], products[2]].map((product, index) => ({
+    product_id: product.product_id,
+    title: product.title,
+    storefront: "clothing",
+    product,
+    sku: `DEMO-${product.product_id.slice(7)}-${index.toString().padStart(16, "0")}`,
+    quantity: 1,
+    available_quantity: 2,
+    options: { size: "S" },
+    unit_price: "20.00",
+    line_total: "20.00",
+  }));
+  let cart: typeof initialCart = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/shop/chat")) {
+        const body = JSON.parse(String(init?.body));
+        changes.push(body);
+        cart = body.empty_cart ? [] : initialCart;
+        return Response.json({
+          message_id: body.empty_cart ? 6 : 4,
+          reply: body.empty_cart ? "Your cart is empty." : "Added to your cart.",
+          commerce: {
+            action: "basket",
+            products: [],
+            preferences,
+            basket_source: "cart",
+            basket_items: cart,
+          },
+        });
+      }
+      if (url.endsWith("/shop"))
+        return Response.json({
+          cart,
+          wishlist: [],
+          cart_count: cart.length,
+          subtotal: cart.length ? "40.00" : "0.00",
+          currency: "USD",
+        });
+      return Response.json({ products });
+    }),
+  );
+
+  await renderPortal(false);
+  await submitText("Cotton shirts for men");
+  await submitText("add 1 and 3 to the cart");
+  expect(changes[0]).toMatchObject({
+    changes: initialCart.map(({ product_id }) => ({ action: "add", product_id })),
+  });
+  expect(button("Open cart, 2 items")).toBeTruthy();
+  await submitText("empty 1,2,3,4 items in teh cart remoe it");
+  expect(element.textContent).toContain("Your cart has 2 items.");
+  expect(changes).toHaveLength(1);
+
+  const search = element.querySelector<HTMLInputElement>('[aria-label="Search the store"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      search,
+      "empty the cart ",
+    );
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    element
+      .querySelector(".store-search")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(element.querySelector("dialog h2")?.textContent).toBe("Empty your cart?");
+  expect(changes).toHaveLength(1);
+  await act(async () => button("Cancel").click());
+  expect(button("Open cart, 2 items")).toBeTruthy();
+  await submitText("empty the cart ");
+  await act(async () => button("Empty cart").click());
+  expect(changes[1]).toMatchObject({ empty_cart: true, message: "empty the cart" });
+  expect(button("Open cart, 0 items")).toBeTruthy();
+  expect(client.sendLive).toHaveBeenCalledTimes(1);
+  expect(element.textContent).toContain("Four cotton shirts.");
+});
+
 it("renders clarifications in their own turns without moving earlier cards", async () => {
   const clarify = {
     message_id: 2,

@@ -103,6 +103,9 @@ it("supports grounded cart and wishlist history, follow-up comparison, and exact
 
 it("recognizes explicit cart clearing commands", () => {
   expect(parse("Empty my cart")).toEqual({ empty_cart: true });
+  expect(parse("empty the cart ")).toEqual({ empty_cart: true });
+  expect(parse("Could you clear out the shopping cart?")).toEqual({ empty_cart: true });
+  expect(parse("Empty my cart except the shirt")).toHaveProperty("clarify");
   expect(parse("Could you remove all items from my cart, please?")).toEqual({ empty_cart: true });
   expect(parse("Clear the entire cart")).toEqual({ empty_cart: true });
   expect(parse("Don't empty the cart")).toBeNull();
@@ -130,5 +133,11 @@ it("uses cart row numbers and exact variants for removal", () => {
     changes: [line, medium].map(({ product_id, sku }) => ({ action: "remove", product_id, sku })),
   });
   expect(command("Remove 1 and 3 from my cart")).toHaveProperty("clarify");
+  expect(command("empty 1,2 items in teh cart remoe it")).toEqual(
+    command("Remove 1 and 2 from my cart"),
+  );
+  expect(command("empty 1,2,3,4 items in teh cart remoe it")).toEqual({
+    clarify: "Your cart has 2 items. Use only the numbers shown in your cart.",
+  });
   expect(command("Remove Jacket 1 from my cart")).toHaveProperty("clarify");
 });

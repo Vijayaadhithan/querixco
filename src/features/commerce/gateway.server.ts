@@ -5,6 +5,7 @@ export type CommerceEnv = {
   COMMERCE_SESSION_SECRET?: string;
 };
 import type { Product } from "./model";
+import { cartRemovalCommand } from "./shop-conversation";
 import { isStorefront, type StorefrontID } from "./storefronts";
 import {
   handlePortalRequest,
@@ -434,6 +435,18 @@ export async function handleCommerceRequest(request: Request, env: CommerceEnv):
       const body = await messageBody(request);
       if (!body)
         return json({ error: "Please enter a message of at most 4,000 UTF-8 bytes." }, 422);
+      // A tab running an older client can send a cart command to the search endpoint.
+      const removal = cartRemovalCommand(body.message);
+      if (removal)
+        return json(
+          {
+            error:
+              removal.type === "empty"
+                ? "Open Cart and choose Empty cart to confirm."
+                : "Open Cart to remove items by their cart numbers.",
+          },
+          422,
+        );
       const streaming = request.headers.get("accept")?.includes("text/event-stream");
       const response = await upstream(env, `/conversations/${session.cid}/messages`, {
         method: "POST",

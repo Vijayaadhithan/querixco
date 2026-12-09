@@ -74,7 +74,11 @@ import {
   useShopBasket,
   type VariantRequirement,
 } from "@/features/commerce/shop-basket";
-import { interpretShopTurn, type ShopTurn } from "@/features/commerce/shop-conversation";
+import {
+  cartRemovalCommand,
+  interpretShopTurn,
+  type ShopTurn,
+} from "@/features/commerce/shop-conversation";
 import type { Product } from "@/features/commerce/model";
 import { STOREFRONTS, type StorefrontID } from "@/features/commerce/storefronts";
 
@@ -834,6 +838,12 @@ export function CommerceDemo({
           savePending(null);
         }
       } catch (cause) {
+        if (
+          cause instanceof CommerceError &&
+          cause.status === 422 &&
+          cartRemovalCommand(operation.requestText ?? operation.message)
+        )
+          savePending(null);
         setError(
           cause instanceof Error && cause.name === "AbortError"
             ? "Stopped waiting. Your response may still finish; recover it below."
@@ -1081,8 +1091,8 @@ export function CommerceDemo({
     );
   }
 
-  function submitMessage() {
-    if (composerDisabled || !draft.trim()) return;
+  function submitMessage(message = draft, fromSearch = false) {
+    if (composerDisabled || !message.trim()) return;
     setShopPrompt("");
     if (persistentShop) {
       const batches = state.messages.flatMap((message) =>
@@ -1101,11 +1111,11 @@ export function CommerceDemo({
           : [],
       );
       const intent = interpretShopTurn(
-        draft,
+        message,
         batches,
         basket.data,
         newestFirst.find((message) => message.role === "assistant" && !message.superseded),
-        question?.product.product_id,
+        fromSearch ? undefined : question?.product.product_id,
         storefront,
       );
       if (intent) {
@@ -1114,14 +1124,18 @@ export function CommerceDemo({
         } else if ("clarify" in intent) {
           setShopPrompt(intent.clarify);
         } else if ("empty_cart" in intent) {
-          setEmptyCart({ message: draft.trim() });
+          setEmptyCart({ message: message.trim() });
         } else {
-          void runBasketTurn(draft.trim(), intent);
+          void runBasketTurn(message.trim(), intent);
         }
         return;
       }
     }
-    void send(draft, undefined, question);
+    if (fromSearch) {
+      setCatalogView(false);
+      setResultSort("relevance");
+    }
+    void send(message, undefined, fromSearch ? undefined : question);
   }
 
   function handleConversationEscape(event: KeyboardEvent) {
@@ -1274,11 +1288,7 @@ export function CommerceDemo({
             }
             disabled={composerDisabled}
             searchBusy={busy && Boolean(pending)}
-            onSearch={(text) => {
-              setCatalogView(false);
-              setResultSort("relevance");
-              void send(text);
-            }}
+            onSearch={(text) => submitMessage(text, true)}
             onSaved={() => (persistentShop ? setBasketPanel("wishlist") : setShowSaved(true))}
             onCart={persistentShop ? () => setBasketPanel("cart") : undefined}
             cartCount={basket.data.cart_count}
@@ -1836,7 +1846,7 @@ export function CommerceDemo({
                             homeDepartments={homeDepartments}
                             storefront={storefront!}
                             disabled={composerDisabled || Boolean(pending)}
-                            onSearch={(text) => void send(text)}
+                            onSearch={(text) => submitMessage(text, true)}
                           />
                         ) : (
                           <div className="store-empty" role="status">
