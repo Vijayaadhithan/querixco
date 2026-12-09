@@ -7,6 +7,7 @@ import {
   type ProductSort,
 } from "./model";
 import type { Basket, BasketChange, CartLine } from "./shop-basket";
+import { STOREFRONTS, type StorefrontID } from "./storefronts";
 
 const numbers =
   "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(
@@ -126,6 +127,7 @@ export function interpretShopTurn(
   basket: Basket,
   lastReply?: Message,
   subjectId?: string,
+  storefront?: StorefrontID,
   now = new Date(),
 ): ShopInterpretation {
   const text = message
@@ -162,13 +164,17 @@ export function interpretShopTurn(
       text,
     )
   ) {
-    const when = /\b(?:last|previous|prior)\s+(?:shopping\s+)?(?:chat|conversation|session)\b/.test(
-      text,
-    )
-      ? "previous_chat"
-      : /\byesterday\b/.test(text)
-        ? "yesterday"
-        : "current";
+    const prior =
+      /\b(?:last|previous|prior)\s+(?:(clothing|beauty|shoes|footwear|fashion|accessories|shopping)\s+)?(?:chat|conversation|session)\b/.exec(
+        text,
+      );
+    const department =
+      prior?.[1] === "shoes" ? "footwear" : prior?.[1] === "accessories" ? "fashion" : prior?.[1];
+    if (department && department !== "shopping" && storefront && department !== storefront) {
+      const label = STOREFRONTS[department as StorefrontID].label;
+      return { clarify: `Open ${label} to look up the previous chat in that department.` };
+    }
+    const when = prior ? "previous_chat" : /\byesterday\b/.test(text) ? "yesterday" : "current";
     const subject =
       /\bcompare\s+(?:the\s+)?([a-z][a-z -]{1,45})\s+(?:i|we)\s+(?:saved|added)\b/.exec(text)?.[1];
     return {

@@ -1096,6 +1096,7 @@ export function CommerceDemo({
         basket.data,
         newestFirst.find((message) => message.role === "assistant" && !message.superseded),
         question?.product.product_id,
+        storefront,
       );
       if (intent) {
         if (busy || pending) {

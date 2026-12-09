@@ -62,6 +62,12 @@ it("supports grounded cart and wishlist history, follow-up comparison, and exact
     when: "previous_chat",
     compare: true,
   });
+  const inClothing = (text: string) =>
+    interpretShopTurn(text, [current], empty, undefined, undefined, "clothing");
+  expect(inClothing("What was in my cart last Clothing chat?")).toMatchObject({
+    when: "previous_chat",
+  });
+  expect(inClothing("What was in my cart last Beauty chat?")).toHaveProperty("clarify");
   expect(parse("What is in my cart?")).toEqual({ source: "cart", when: "current", compare: false });
   expect(parse("Compare the jackets I saved yesterday.")).toMatchObject({
     source: "wishlist",
