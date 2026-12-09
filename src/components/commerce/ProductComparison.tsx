@@ -5,6 +5,8 @@ import {
   demoStockLabel,
   productPrice,
   type Product,
+  orderProducts,
+  type ProductSort,
   type Group,
 } from "@/features/commerce/model";
 
@@ -133,27 +135,13 @@ function compareCommand(products: Product[], group: Group, ids: string[]) {
   return `Compare option ${positions[0]} and option ${positions[1]} in task ${group.task_id} (referring to ${ids.join(" and ")} in task ${group.task_id})`;
 }
 
-export type ProductSort = "relevance" | "price-asc" | "price-desc";
-
-function orderProducts(products: Product[], sort: ProductSort) {
-  if (sort === "relevance") return products;
-  const amount = (product: Product) =>
-    product.price.amount?.trim() ? Number(product.price.amount) : NaN;
-  return [...products].sort((a, b) => {
-    const left = amount(a);
-    const right = amount(b);
-    if (!Number.isFinite(left) || !Number.isFinite(right))
-      return Number(Number.isFinite(right)) - Number(Number.isFinite(left));
-    return sort === "price-asc" ? left - right : right - left;
-  });
-}
-
 export function ProductOptions({
   group,
   maximum,
   sample,
   storefrontResults = false,
   prioritize = true,
+  hideCart = false,
   sort = "relevance",
   disabled,
   onDetails,
@@ -166,6 +154,7 @@ export function ProductOptions({
   sample: boolean;
   storefrontResults?: boolean;
   prioritize?: boolean;
+  hideCart?: boolean;
   sort?: ProductSort;
   disabled: boolean;
   onDetails?: (p: Product) => void;
@@ -176,6 +165,7 @@ export function ProductOptions({
   const [chosen, setChosen] = useState<string[]>([]);
   const { products } = group;
   const details = group.action === "details";
+  const hasOptionNumbers = group.action === "recommend";
   const canCompare = Boolean(onDetails) && products.length > 1 && !details;
   const common =
     products.length > 1
@@ -221,6 +211,12 @@ export function ProductOptions({
             <ProductCard
               key={product.product_id}
               product={product}
+              hideCart={hideCart}
+              optionNumber={
+                storefrontResults && !details && hasOptionNumbers
+                  ? (product.display_position ?? index + 1)
+                  : undefined
+              }
               sample={sample}
               catalog={storefrontResults && !details}
               priority={storefrontResults && prioritize && index === 0}

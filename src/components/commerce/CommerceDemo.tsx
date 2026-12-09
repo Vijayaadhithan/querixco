@@ -56,7 +56,7 @@ import { CommerceHeader } from "./CommerceChrome";
 import { Brand } from "@/components/marketing/Brand";
 import { ShoppingFacets, ShoppingFilters } from "./ShoppingFilters";
 import { AssistantResponse } from "./AssistantResponse";
-import type { ProductSort } from "./ProductComparison";
+import type { ProductSort } from "@/features/commerce/model";
 import { SavedSearches } from "./SavedSearches";
 import { pinReference, shopperMessage } from "@/features/commerce/display-references";
 import { ConversationHistory } from "./ConversationHistory";
@@ -68,8 +68,13 @@ import "./shopping-workspace.css";
 import "./storefront.css";
 import { StoreHeader, CatalogBrowse, Shortlist } from "./Storefront";
 import { ShopContext } from "./ShopContext";
-import { BasketDialog, VariantDialog } from "./ShopBasket";
-import { useShopBasket } from "@/features/commerce/shop-basket";
+import { BasketDialog, ChatVariantDialog, VariantDialog } from "./ShopBasket";
+import {
+  sendShopTurn,
+  useShopBasket,
+  type VariantRequirement,
+} from "@/features/commerce/shop-basket";
+import { interpretShopTurn, type ShopTurn } from "@/features/commerce/shop-conversation";
 import type { Product } from "@/features/commerce/model";
 import { STOREFRONTS, type StorefrontID } from "@/features/commerce/storefronts";
 
@@ -166,12 +171,19 @@ export function CommerceDemo({
     : STARTERS;
   const [mode, setMode] = useState<Mode>("live");
   const persistentShop = Boolean(section && portalUser && mode === "live");
-  const basket = useShopBasket(persistentShop ? portalUser?.id : undefined);
+  const [shopPrompt, setShopPrompt] = useState("");
+  const shopTurnRetry = useRef<{ signature: string; operationId: string } | null>(null);
+  const [chatVariantPick, setChatVariantPick] = useState<{
+    message: string;
+    turn: Extract<ShopTurn, { changes: unknown }>;
+    variants: VariantRequirement[];
+  } | null>(null);
   const [basketPanel, setBasketPanel] = useState<"cart" | "wishlist" | null>(null);
   const [variantPick, setVariantPick] = useState<{ product: Product; move: boolean } | null>(null);
   const [loadingVariant, setLoadingVariant] = useState(false);
   const variantRequest = useRef(false);
   const [state, setState] = useState<Conversation>(EMPTY_CONVERSATION);
+  const basket = useShopBasket(persistentShop ? portalUser?.id : undefined, state.conversationId);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(true);
   const [catalog, setCatalog] = useState<CatalogSummary | null>(null);
@@ -218,7 +230,9 @@ export function CommerceDemo({
   const historyReading = useRef(false);
   const resultPositions = useRef(new Map<string, number>());
   const newestFirst = [...state.messages].reverse();
-  const lastResponse = newestFirst.find((message) => message.commerce);
+  const lastResponse = newestFirst.find(
+    (message) => message.commerce && message.commerce.action !== "basket",
+  );
   const lastProductResponse = newestFirst.find((message) => message.commerce?.products.length);
   const tasks = state.preferences.tasks;
   const lastBatch = newestFirst.find(
@@ -253,7 +267,17 @@ export function CommerceDemo({
   const browsingFromChat = showCatalog && Boolean(state.messages.length || pending);
   const searchNeedsReply =
     !busy && Boolean(error || pending || lastResponse?.commerce?.action === "clarify");
-  const showFacets = Boolean(portalUser && !showCatalog && resultBatch && tasks.length);
+  const latestTaskIds = new Set(
+    lastBatch ? latestGroups([lastBatch]).map((group) => group.task_id) : [],
+  );
+  const facetPreferences = {
+    ...state.preferences,
+    active_task_id: selectedGroup?.task_id ?? state.preferences.active_task_id,
+    tasks: tasks.filter((task) => latestTaskIds.has(task.id)),
+  };
+  const showFacets = Boolean(
+    portalUser && !showCatalog && resultBatch && facetPreferences.tasks.length,
+  );
 
   function rememberResultPosition() {
     if (workspaceView === "results" && resultsScroll.current && !resultsScroll.current.hidden)
@@ -430,6 +454,8 @@ export function CommerceDemo({
     landOnReply.current = false;
     setAwayFromBottom(false);
     setDraft("");
+    setShopPrompt("");
+    setChatVariantPick(null);
     setStreamText("");
     setStreamCommerce(null);
     setProgress("");
@@ -852,8 +878,9 @@ export function CommerceDemo({
   const acceptingFollowups = busy && Boolean(pending);
   const composerDisabled =
     ((busy || Boolean(pending)) && !acceptingFollowups) || (mode === "live" && !state.sessionId);
-  const previousPreferences = state.messages.filter((m) => m.commerce).at(-2)
-    ?.commerce?.preferences;
+  const previousPreferences = state.messages
+    .filter((m) => m.commerce && m.commerce.action !== "basket")
+    .at(-2)?.commerce?.preferences;
   async function reset(remove = true) {
     if (lock.current) return;
     if (!remove && mode === "live" && state.sessionId && !state.messages.length && !pending) {
@@ -957,8 +984,130 @@ export function CommerceDemo({
       setBusy(false);
     }
   }
+  async function runBasketTurn(message: string, turn: ShopTurn) {
+    if (lock.current || pending || basket.busy) {
+      setShopPrompt("Wait for the latest result to finish, then send this request again.");
+      return;
+    }
+    if (!storefront || !portalUser || !state.sessionId) return;
+    lock.current = true;
+    setBusy(true);
+    setShopPrompt("");
+    setError("");
+    const storageKey = `querix-commerce-basket-${portalUser.id}-${state.sessionId}-${storefront}`;
+    try {
+      const cid =
+        state.conversationId ??
+        (await startLive(message, storefront, undefined, state.sessionId)).conversation_id;
+      setState((current) => ({ ...current, conversationId: cid }));
+      const signature = JSON.stringify({ cid, message, turn });
+      let operationId =
+        shopTurnRetry.current?.signature === signature
+          ? shopTurnRetry.current.operationId
+          : crypto.randomUUID();
+      try {
+        const stored = JSON.parse(sessionStorage.getItem(storageKey) ?? "null");
+        if (stored?.signature === signature && typeof stored.operationId === "string")
+          operationId = stored.operationId;
+        sessionStorage.setItem(storageKey, JSON.stringify({ signature, operationId }));
+      } catch {
+        // The request is still idempotent while this operation is in flight.
+      }
+      shopTurnRetry.current = { signature, operationId };
+      const result = await sendShopTurn(turn, cid, message, operationId);
+      if ("needs_variants" in result && "changes" in turn) {
+        setChatVariantPick({ message, turn, variants: result.needs_variants });
+        return;
+      }
+      if ("needs_variants" in result) throw new Error("Choose a variant and try again.");
+      try {
+        sessionStorage.removeItem(storageKey);
+      } catch {
+        // Storage may be disabled.
+      }
+      shopTurnRetry.current = null;
+      setCartResponse(result, message, operationId);
+      if ("changes" in turn) await basket.load();
+    } catch (cause) {
+      setShopPrompt(
+        cause instanceof Error ? cause.message : "Could not complete the shopping request.",
+      );
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  function setCartResponse(
+    result: Awaited<ReturnType<typeof sendLive>>,
+    message: string,
+    id: string,
+  ) {
+    pendingResultTurn.current = id;
+    setActiveRequestId(id);
+    setTurnJump(null);
+    setCatalogView(false);
+    setWorkspaceView("results");
+    setDraft("");
+    setQuestion(null);
+    setChatVariantPick(null);
+    setState((current) =>
+      current.messages.some((item) => item.id === result.message_id)
+        ? current
+        : {
+            ...current,
+            preferences: result.commerce.preferences,
+            messages: [
+              ...current.messages,
+              { id, role: "user", content: message },
+              {
+                id: result.message_id,
+                role: "assistant",
+                content: result.reply,
+                commerce: result.commerce,
+              },
+            ],
+          },
+    );
+  }
+
   function submitMessage() {
     if (composerDisabled || !draft.trim()) return;
+    setShopPrompt("");
+    if (persistentShop) {
+      const batches = state.messages.flatMap((message) =>
+        typeof message.id === "number" &&
+        message.commerce &&
+        !message.superseded &&
+        ["recommend", "multi"].includes(message.commerce.action)
+          ? [
+              {
+                id: message.id,
+                commerce: message.commerce,
+                sort: (message === lastBatch ? resultSort : "relevance") as ProductSort,
+                taskId: message === lastBatch ? selectedGroup?.task_id : undefined,
+              },
+            ]
+          : [],
+      );
+      const intent = interpretShopTurn(
+        draft,
+        batches,
+        basket.data,
+        newestFirst.find((message) => message.role === "assistant" && !message.superseded),
+        question?.product.product_id,
+      );
+      if (intent) {
+        if (busy || pending) {
+          setShopPrompt("Wait for the latest result to finish, then send this request again.");
+        } else if ("clarify" in intent) {
+          setShopPrompt(intent.clarify);
+        } else {
+          void runBasketTurn(draft.trim(), intent);
+        }
+        return;
+      }
+    }
     void send(draft, undefined, question);
   }
 
@@ -1136,6 +1285,27 @@ export function CommerceDemo({
             onClose={() => setBasketPanel(null)}
             onCart={() => setBasketPanel("cart")}
             onMove={(product) => void addToBasket(product, true)}
+          />
+        )}
+        {chatVariantPick && (
+          <ChatVariantDialog
+            key={chatVariantPick.message}
+            variants={chatVariantPick.variants}
+            busy={busy}
+            error={shopPrompt}
+            onClose={() => {
+              setShopPrompt("");
+              setChatVariantPick(null);
+            }}
+            onApply={(choices) => {
+              const { message, turn } = chatVariantPick;
+              const changes = turn.changes.map((item) =>
+                (item.action === "add" || item.action === "move") && choices[item.product_id]
+                  ? { ...item, sku: choices[item.product_id] }
+                  : item,
+              );
+              void runBasketTurn(message, { ...turn, changes });
+            }}
           />
         )}
         {variantPick && (
@@ -1543,9 +1713,9 @@ export function CommerceDemo({
                                 <div className={portalUser ? "store-search-results" : undefined}>
                                   {showFilters && (
                                     <ShoppingFacets
-                                      current={state.preferences}
+                                      current={facetPreferences}
                                       taskId={selectedGroup?.task_id}
-                                      messages={state.messages}
+                                      messages={lastBatch ? [lastBatch] : []}
                                       disabled={busy || Boolean(pending)}
                                       onSend={(text) => void send(text)}
                                     />
@@ -1942,6 +2112,11 @@ export function CommerceDemo({
                         <X size={14} />
                       </button>
                     </div>
+                  )}
+                  {shopPrompt && !chatVariantPick && (
+                    <p className="store-basket-alert" role="alert">
+                      {shopPrompt}
+                    </p>
                   )}
                   <form
                     onSubmit={(event) => {

@@ -39,6 +39,23 @@ export type Product = {
   why_recommended?: string[];
   display_position?: number;
 };
+export type ProductSort = "relevance" | "price-asc" | "price-desc";
+
+export function orderProducts(products: Product[], sort: ProductSort) {
+  if (sort === "relevance") return products;
+  const amount = (product: Product) =>
+    product.price.amount?.trim() ? Number(product.price.amount) : NaN;
+  return [...products]
+    .sort((a, b) => {
+      const left = amount(a);
+      const right = amount(b);
+      if (!Number.isFinite(left) || !Number.isFinite(right))
+        return Number(Number.isFinite(right)) - Number(Number.isFinite(left));
+      return sort === "price-asc" ? left - right : right - left;
+    })
+    .map((product, index) => ({ ...product, display_position: index + 1 }));
+}
+
 export type Task = {
   id: number;
   query: string;
@@ -81,6 +98,9 @@ export type Commerce = {
   groups?: Group[];
   search?: SearchPage | null;
   state_version?: number;
+  basket_source?: "cart" | "wishlist";
+  basket_target?: { product_id: string; sku: string } | null;
+  basket_comparison?: Product[];
 };
 export type Message = {
   superseded?: boolean;

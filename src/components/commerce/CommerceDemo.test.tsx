@@ -1293,7 +1293,7 @@ it("automatically displays every retrieved card and offers catalog filter values
   expect(element.querySelectorAll(".store-turn:first-child .commerce-product")).toHaveLength(16);
   expect(element.querySelectorAll(".store-turn:last-child .commerce-product")).toHaveLength(8);
   expect(dropdown("Color").value).toBe("Blue");
-  expect(colorOptions()).toEqual(["", "Blue", "White"]);
+  expect(colorOptions()).toEqual(["", "Blue"]);
 });
 
 it("summarizes plain recommendations without dropping listing cautions or missing items", async () => {

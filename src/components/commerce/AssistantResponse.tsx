@@ -4,7 +4,8 @@ import { useShop } from "./ShopContext";
 import { usePortalUser } from "@/features/commerce/portal-context";
 import { latestGroups, type Commerce, type Group, type Product } from "@/features/commerce/model";
 import { STOREFRONTS, isStorefront } from "@/features/commerce/storefronts";
-import { Comparison, ComparePicker, ProductOptions, type ProductSort } from "./ProductComparison";
+import { Comparison, ComparePicker, ProductOptions } from "./ProductComparison";
+import type { ProductSort } from "@/features/commerce/model";
 
 function MoreResults({
   group,
@@ -249,6 +250,15 @@ export function AssistantResponse({
   const hasInventory = groups.some((group) =>
     group.products.some((product) => product.demo_inventory),
   );
+  if (commerce?.action === "basket")
+    return (
+      <div className="chat-response-content">
+        <p className="chat-prose">{content}</p>
+        {placement !== "chat" && (commerce.basket_comparison?.length ?? 0) > 1 && (
+          <Comparison products={commerce.basket_comparison!} sample={false} disabled={disabled} />
+        )}
+      </div>
+    );
   if (commerce?.handoff?.targets.length)
     return (
       <div className="chat-response-content">
@@ -404,6 +414,7 @@ export function AssistantResponse({
                   sample={sample}
                   storefrontResults={storefrontResults}
                   prioritize={prioritize}
+                  hideCart={timeline && !actionable}
                   sort={sort}
                   disabled={disabled}
                   onAsk={

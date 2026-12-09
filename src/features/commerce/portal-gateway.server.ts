@@ -109,12 +109,12 @@ export async function handlePortalRequest(request: Request, env: CommerceEnv) {
   if (!token) return portalJSON({ error: "Sign in to continue" }, 401);
   if (path === "/shop" && request.method === "GET")
     return portalResponse(await portalUpstream(env, token, "/portal/shop"));
-  if (path === "/shop" && request.method === "POST") {
+  if ((path === "/shop" || path === "/shop/chat") && request.method === "POST") {
     const body = await boundedBody(request);
     if (!body || typeof body !== "object")
       return portalJSON({ error: "Invalid shopping request" }, 400);
     return portalResponse(
-      await portalUpstream(env, token, "/portal/shop", {
+      await portalUpstream(env, token, `/portal${path}`, {
         method: "POST",
         body: JSON.stringify(body),
       }),

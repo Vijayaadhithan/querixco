@@ -21,6 +21,7 @@ export function ProductCard({
   catalog = false,
   priority = false,
   hideCart = false,
+  optionNumber,
   onDetails,
   onAsk,
   onSimilar,
@@ -35,6 +36,7 @@ export function ProductCard({
   catalog?: boolean;
   priority?: boolean;
   hideCart?: boolean;
+  optionNumber?: number;
   onDetails?: () => void;
   onAsk?: () => void;
   onSimilar?: () => void;
@@ -170,8 +172,14 @@ export function ProductCard({
             />
           </button>
         )}
-        {!catalog && (
-          <span className="commerce-product-number">Option {product.display_position ?? 1}</span>
+        {catalog && optionNumber !== undefined ? (
+          <span className="store-option-number" aria-label={`Option ${optionNumber}`}>
+            #{optionNumber}
+          </span>
+        ) : (
+          !catalog && (
+            <span className="commerce-product-number">Option {product.display_position ?? 1}</span>
+          )
         )}
         {sample && <span className="commerce-image-label">Sample product</span>}
       </div>

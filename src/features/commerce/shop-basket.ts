@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Product } from "./model";
 import { portalRequest } from "./portal-client";
+import type { LiveReply } from "./client";
+import type { ShopTurn } from "./shop-conversation";
 import type { StorefrontID } from "./storefronts";
 
 type SavedItem = {
@@ -17,16 +19,16 @@ export type CartLine = SavedItem & {
   unit_price: string | null;
   line_total: string | null;
 };
-type Basket = {
+export type Basket = {
   wishlist: SavedItem[];
   cart: CartLine[];
   cart_count: number;
   subtotal: string;
   currency: "USD";
 };
-type BasketChange =
+export type BasketChange =
   | { action: "save" | "unsave"; product_id: string }
-  | { action: "add" | "move"; product_id: string; sku?: string }
+  | { action: "add" | "move"; product_id: string; sku?: string; units?: number }
   | { action: "remove"; product_id: string; sku: string }
   | { action: "quantity"; product_id: string; sku: string; quantity: number };
 
@@ -38,7 +40,7 @@ function requireBasket(result: Basket) {
   return result;
 }
 
-export function useShopBasket(accountId?: string) {
+export function useShopBasket(accountId?: string, conversationId?: string) {
   const [snapshot, setSnapshot] = useState<{ owner: string; data: Basket } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -77,7 +79,7 @@ export function useShopBasket(accountId?: string) {
     if (!accountId || lock.current) return false;
     lock.current = true;
     const request = ++generation.current;
-    const identity = JSON.stringify({ accountId, item });
+    const identity = JSON.stringify({ accountId, conversationId, item });
     const key =
       operation.current?.identity === identity ? operation.current.key : crypto.randomUUID();
     operation.current = { identity, key };
@@ -86,7 +88,11 @@ export function useShopBasket(accountId?: string) {
     setNotice("");
     try {
       const data = requireBasket(
-        await portalRequest<Basket>("shop", "POST", { ...item, operation_id: key }),
+        await portalRequest<Basket>("shop", "POST", {
+          ...item,
+          operation_id: key,
+          conversation_id: conversationId,
+        }),
       );
       if (generation.current === request) {
         setSnapshot({ owner: accountId, data });
@@ -122,4 +128,19 @@ export function useShopBasket(accountId?: string) {
     change,
     findProduct,
   };
+}
+
+export type VariantRequirement = { product: Product; units: number };
+export function sendShopTurn(
+  turn: ShopTurn,
+  conversationId: string,
+  message: string,
+  operationId: string,
+) {
+  return portalRequest<LiveReply | { needs_variants: VariantRequirement[] }>("shop/chat", "POST", {
+    ...turn,
+    message,
+    conversation_id: conversationId,
+    operation_id: operationId,
+  });
 }

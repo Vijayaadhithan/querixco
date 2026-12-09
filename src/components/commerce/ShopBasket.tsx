@@ -301,3 +301,74 @@ export function VariantDialog({
     </PortalDialog>
   );
 }
+
+export function ChatVariantDialog({
+  variants,
+  busy,
+  error,
+  onClose,
+  onApply,
+}: {
+  variants: import("@/features/commerce/shop-basket").VariantRequirement[];
+  busy: boolean;
+  error: string;
+  onClose: () => void;
+  onApply: (choices: Record<string, string>) => void;
+}) {
+  const id = useId();
+  const [values, setValues] = useState<Record<string, string>>({});
+  return (
+    <PortalDialog busy={busy} onClose={onClose} labelId={id}>
+      <div className="store-modal store-basket">
+        <div className="store-modal-header">
+          <h2 id={id}>Choose cart variants</h2>
+          <button
+            type="button"
+            aria-label="Close variant selection"
+            onClick={onClose}
+            disabled={busy}
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
+        {variants.map(({ product, units }) => (
+          <label className="store-basket-select" key={product.product_id}>
+            {product.title}
+            <select
+              value={values[product.product_id] ?? ""}
+              disabled={busy}
+              onChange={(event) =>
+                setValues((current) => ({
+                  ...current,
+                  [product.product_id]: event.target.value,
+                }))
+              }
+            >
+              <option value="">Choose a variant</option>
+              {product.demo_inventory?.variants.map((variant) => (
+                <option key={variant.sku} value={variant.sku} disabled={variant.quantity < units}>
+                  {variantLabel(variant.options)}
+                  {variant.quantity < units &&
+                    (variant.quantity ? " · Not enough stock" : " · Sold out")}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+        {error && (
+          <p className="store-basket-alert" role="alert">
+            {error}
+          </p>
+        )}
+        <button
+          type="button"
+          className="store-primary"
+          disabled={busy || !variants.every(({ product }) => values[product.product_id])}
+          onClick={() => onApply(values)}
+        >
+          Add selected items
+        </button>
+      </div>
+    </PortalDialog>
+  );
+}

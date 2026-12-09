@@ -203,7 +203,8 @@ export async function handleCommerceRequest(request: Request, env: CommerceEnv):
       path.startsWith("/api/commerce/auth/") ||
       path.startsWith("/api/commerce/admin/") ||
       path === "/api/commerce/shop" ||
-      path === "/api/commerce/shop/product"
+      path === "/api/commerce/shop/product" ||
+      path === "/api/commerce/shop/chat"
     )
       return await handlePortalRequest(request, env);
     const token = portalToken(request);
