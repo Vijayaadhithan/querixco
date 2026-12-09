@@ -107,6 +107,27 @@ export async function handlePortalRequest(request: Request, env: CommerceEnv) {
     });
   }
   if (!token) return portalJSON({ error: "Sign in to continue" }, 401);
+  if (path === "/shop" && request.method === "GET")
+    return portalResponse(await portalUpstream(env, token, "/portal/shop"));
+  if (path === "/shop" && request.method === "POST") {
+    const body = await boundedBody(request);
+    if (!body || typeof body !== "object")
+      return portalJSON({ error: "Invalid shopping request" }, 400);
+    return portalResponse(
+      await portalUpstream(env, token, "/portal/shop", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    );
+  }
+  if (path === "/shop/product" && request.method === "GET") {
+    const ids = url.searchParams.getAll("product_id");
+    if (ids.length !== 1 || !/^amazon:[A-Z0-9]{10}$/.test(ids[0]))
+      return portalJSON({ error: "Invalid product" }, 400);
+    const params = new URLSearchParams({ product_id: ids[0] });
+    return portalResponse(await portalUpstream(env, token, `/portal/shop/product?${params}`));
+  }
+
   if (path === "/auth/logout" && request.method === "POST") {
     const response = await portalUpstream(env, token, "/portal/logout", { method: "POST" });
     if (!response.ok && response.status !== 401) return await portalResponse(response);

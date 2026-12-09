@@ -6,6 +6,7 @@ import {
   Heart,
   LoaderCircle,
   Search,
+  ShoppingCart,
   UserRound,
   X,
 } from "lucide-react";
@@ -36,6 +37,8 @@ export function StoreHeader({
   searchBusy = false,
   onSearch,
   onSaved,
+  onCart,
+  cartCount = 0,
 }: {
   storefront?: StorefrontID;
   allowed: StorefrontID[];
@@ -46,9 +49,13 @@ export function StoreHeader({
   searchBusy?: boolean;
   onSearch?: (text: string) => void;
   onSaved?: () => void;
+  onCart?: () => void;
+  cartCount?: number;
 }) {
   const [query, setQuery] = useState("");
   const shop = useShop();
+  const savedCount = shop?.savedIds?.size ?? shop?.saved.length ?? 0;
+  const savedLabel = onCart ? "Wishlist" : "Saved";
   return (
     <header className="store-header">
       <div className="store-header-main store-shell">
@@ -93,10 +100,29 @@ export function StoreHeader({
           {onSaved && (
             <button
               onClick={onSaved}
-              aria-label={`Open shortlist, ${shop?.saved.length ?? 0} items`}
+              aria-label={`Open ${onCart ? "wishlist" : "shortlist"}, ${savedCount} items`}
             >
               <Heart size={16} aria-hidden="true" />
-              <span>Saved{shop?.saved.length ? ` (${shop.saved.length})` : ""}</span>
+              <span>
+                {savedLabel}
+                {savedCount ? ` (${savedCount})` : ""}
+              </span>
+            </button>
+          )}
+          {onCart && (
+            <button
+              type="button"
+              className="store-cart-toggle"
+              onClick={onCart}
+              aria-label={`Open cart, ${cartCount} items`}
+            >
+              <ShoppingCart size={17} aria-hidden="true" />
+              <span>Cart</span>
+              {cartCount > 0 && (
+                <small className="store-cart-count" aria-hidden="true">
+                  {cartCount}
+                </small>
+              )}
             </button>
           )}
           <details

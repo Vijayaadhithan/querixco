@@ -167,3 +167,36 @@ it("starts a new chat without deleting saved history and checks ownership when r
   );
   expect(open.status).toBe(404);
 });
+
+it("keeps wishlist and cart account-scoped and forwards the mutation key without a chat session", async () => {
+  const fetcher = vi
+    .fn()
+    .mockImplementation(async () =>
+      Response.json({ wishlist: [], cart: [], cart_count: 0, subtotal: "0.00", currency: "USD" }),
+    );
+  vi.stubGlobal("fetch", fetcher);
+  const payload = {
+    action: "add",
+    product_id: "amazon:B000000901",
+    operation_id: "0e35ae8c-7f71-40f9-8618-ef3d35ae6abc",
+  };
+  const anonymous = await handleCommerceRequest(req("shop", "POST", payload, ""), env);
+  expect(anonymous.status).toBe(401);
+  const crossOrigin = req("shop", "POST", payload);
+  crossOrigin.headers.set("origin", "https://untrusted.example");
+  expect((await handleCommerceRequest(crossOrigin, env)).status).toBe(403);
+  expect(fetcher).not.toHaveBeenCalled();
+
+  const response = await handleCommerceRequest(req("shop", "POST", payload), env);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("private, no-store");
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(fetcher).toHaveBeenCalledWith(
+    "http://127.0.0.1:8000/portal/shop",
+    expect.objectContaining({
+      method: "POST",
+      headers: expect.objectContaining({ authorization: `Bearer ${token}` }),
+      body: JSON.stringify(payload),
+    }),
+  );
+});

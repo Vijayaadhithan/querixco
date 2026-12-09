@@ -4,10 +4,12 @@ export function PortalDialog({
   children,
   busy,
   onClose,
+  labelId = "portal-dialog-title",
 }: {
   children: ReactNode;
   busy: boolean;
   onClose: () => void;
+  labelId?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -19,7 +21,7 @@ export function PortalDialog({
     <dialog
       ref={ref}
       className="portal-dialog"
-      aria-labelledby="portal-dialog-title"
+      aria-labelledby={labelId}
       onCancel={(event) => {
         event.preventDefault();
         if (!busy) onClose();

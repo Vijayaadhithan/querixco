@@ -5,28 +5,22 @@ import {
   catalogImageSources,
 } from "@/features/commerce/storefront-startup";
 import { useShop } from "./ShopContext";
-import { Heart, Check, ImageOff, MessageSquare } from "lucide-react";
+import { Heart, Check, ImageOff, MessageSquare, ShoppingCart } from "lucide-react";
 import {
   attributeText,
   demoStockLabel,
   productPrice,
-  type DemoVariant,
+  variantLabel,
   type Product,
 } from "@/features/commerce/model";
 
-function variantLabel(variant: DemoVariant) {
-  return (
-    Object.entries(variant.options)
-      .map(([field, value]) => `${field[0].toUpperCase()}${field.slice(1)} ${value}`)
-      .join(" · ") || "Standard"
-  );
-}
 export function ProductCard({
   product,
   sample = false,
   details = false,
   catalog = false,
   priority = false,
+  hideCart = false,
   onDetails,
   onAsk,
   onSimilar,
@@ -40,6 +34,7 @@ export function ProductCard({
   details?: boolean;
   catalog?: boolean;
   priority?: boolean;
+  hideCart?: boolean;
   onDetails?: () => void;
   onAsk?: () => void;
   onSimilar?: () => void;
@@ -49,7 +44,9 @@ export function ProductCard({
   disabled?: boolean;
 }) {
   const shop = useShop();
-  const saved = shop?.saved.some((p) => p.product_id === product.product_id);
+  const saved = shop?.savedIds
+    ? shop.savedIds.has(product.product_id)
+    : shop?.saved.some((p) => p.product_id === product.product_id);
   const [failed, setFailed] = useState(false);
   const [useOriginal, setUseOriginal] = useState(false);
   const [selectedSku, setSelectedSku] = useState("");
@@ -161,8 +158,9 @@ export function ProductCard({
         {shop && (
           <button
             className="store-save"
-            aria-label={`${saved ? "Remove" : "Save"} ${product.title}${saved ? " from shortlist" : " to shortlist"}`}
+            aria-label={`${saved ? "Remove" : "Save"} ${product.title}${saved ? " from " : " to "}${shop.savedIds ? "wishlist" : "shortlist"}`}
             aria-pressed={saved}
+            disabled={shop.busy}
             onClick={() => shop.toggleSaved(product)}
           >
             <Heart
@@ -211,7 +209,7 @@ export function ProductCard({
                       onChange={() => setSelectedSku(item.sku)}
                     />
                     <span>
-                      {variantLabel(item)}
+                      {variantLabel(item.options)}
                       {item.quantity === 0 ? " · Sold out" : ""}
                     </span>
                   </label>
@@ -296,6 +294,17 @@ export function ProductCard({
           </dl>
         )}
         {catalog ? <div className="store-card-actions">{actions}</div> : actions}
+        {shop?.add && !sample && !hideCart && (
+          <button
+            type="button"
+            className="store-add-to-cart"
+            aria-label={`Add ${product.title} to cart`}
+            disabled={shop.busy || disabled || stock?.quantity === 0}
+            onClick={() => shop.add?.(product, details ? selectedSku || undefined : undefined)}
+          >
+            <ShoppingCart size={14} aria-hidden="true" /> Add to cart
+          </button>
+        )}
       </div>
     </article>
   );

@@ -199,7 +199,12 @@ export async function handleCommerceRequest(request: Request, env: CommerceEnv):
           503,
         );
   try {
-    if (path.startsWith("/api/commerce/auth/") || path.startsWith("/api/commerce/admin/"))
+    if (
+      path.startsWith("/api/commerce/auth/") ||
+      path.startsWith("/api/commerce/admin/") ||
+      path === "/api/commerce/shop" ||
+      path === "/api/commerce/shop/product"
+    )
       return await handlePortalRequest(request, env);
     const token = portalToken(request);
     if (!token) return json({ error: "Sign in to continue" }, 401);

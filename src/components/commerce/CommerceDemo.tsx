@@ -68,6 +68,8 @@ import "./shopping-workspace.css";
 import "./storefront.css";
 import { StoreHeader, CatalogBrowse, Shortlist } from "./Storefront";
 import { ShopContext } from "./ShopContext";
+import { BasketDialog, VariantDialog } from "./ShopBasket";
+import { useShopBasket } from "@/features/commerce/shop-basket";
 import type { Product } from "@/features/commerce/model";
 import { STOREFRONTS, type StorefrontID } from "@/features/commerce/storefronts";
 
@@ -163,6 +165,12 @@ export function CommerceDemo({
     ? section.prompts.map((text) => ({ text, label: text, kind: section.label }))
     : STARTERS;
   const [mode, setMode] = useState<Mode>("live");
+  const persistentShop = Boolean(section && portalUser && mode === "live");
+  const basket = useShopBasket(persistentShop ? portalUser?.id : undefined);
+  const [basketPanel, setBasketPanel] = useState<"cart" | "wishlist" | null>(null);
+  const [variantPick, setVariantPick] = useState<{ product: Product; move: boolean } | null>(null);
+  const [loadingVariant, setLoadingVariant] = useState(false);
+  const variantRequest = useRef(false);
   const [state, setState] = useState<Conversation>(EMPTY_CONVERSATION);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(true);
@@ -1001,22 +1009,73 @@ export function CommerceDemo({
       />
     </aside>
   );
+  const savedIds = persistentShop
+    ? new Set(basket.data.wishlist.map((item) => item.product_id))
+    : undefined;
+
+  async function addToBasket(product: Product, move = false, sku?: string) {
+    if (basket.busy || !basket.ready || variantRequest.current) return;
+    if (!sku && (product.demo_inventory?.variants.length ?? 0) !== 1) {
+      variantRequest.current = true;
+      setLoadingVariant(true);
+      basket.setNotice("");
+      basket.setError("");
+      try {
+        product = await basket.findProduct(product.product_id);
+        const variants = product.demo_inventory?.variants ?? [];
+        if (!variants.some((variant) => variant.quantity > 0)) {
+          basket.setError("No variants are currently available for this product.");
+          return;
+        }
+        if (variants.length > 1) {
+          setVariantPick({ product, move });
+          return;
+        }
+      } catch (cause) {
+        basket.setError(
+          cause instanceof Error ? cause.message : "Could not check product availability.",
+        );
+        return;
+      } finally {
+        setLoadingVariant(false);
+        variantRequest.current = false;
+      }
+    }
+    const changed = await basket.change(
+      { action: move ? "move" : "add", product_id: product.product_id, sku },
+      move ? "Moved to cart." : "Added to cart.",
+    );
+    if (changed) setVariantPick(null);
+  }
+
   return (
     <ShopContext.Provider
       value={{
         saved,
+        savedIds,
+        busy: persistentShop ? basket.busy || loadingVariant || !basket.ready : undefined,
+        add: persistentShop ? (product, sku) => void addToBasket(product, false, sku) : undefined,
         ask: section
           ? (product, taskId) => {
               setQuestion({ product, taskId });
               focusComposer();
             }
           : undefined,
-        toggleSaved: (product) =>
-          setSaved((current) =>
-            current.some((p) => p.product_id === product.product_id)
-              ? current.filter((p) => p.product_id !== product.product_id)
-              : [...current, product],
-          ),
+        toggleSaved: (product) => {
+          if (savedIds) {
+            const remove = savedIds.has(product.product_id);
+            void basket.change(
+              { action: remove ? "unsave" : "save", product_id: product.product_id },
+              remove ? "Removed from wishlist." : "Saved to wishlist.",
+            );
+          } else {
+            setSaved((current) =>
+              current.some((p) => p.product_id === product.product_id)
+                ? current.filter((p) => p.product_id !== product.product_id)
+                : [...current, product],
+            );
+          }
+        },
       }}
     >
       <div
@@ -1058,7 +1117,9 @@ export function CommerceDemo({
               setResultSort("relevance");
               void send(text);
             }}
-            onSaved={() => setShowSaved(true)}
+            onSaved={() => (persistentShop ? setBasketPanel("wishlist") : setShowSaved(true))}
+            onCart={persistentShop ? () => setBasketPanel("cart") : undefined}
+            cartCount={basket.data.cart_count}
           />
         ) : (
           <CommerceHeader
@@ -1067,6 +1128,47 @@ export function CommerceDemo({
           />
         )}
         {showSaved && <Shortlist onClose={() => setShowSaved(false)} />}
+        {basketPanel && (
+          <BasketDialog
+            key={basketPanel}
+            panel={basketPanel}
+            basket={basket}
+            onClose={() => setBasketPanel(null)}
+            onCart={() => setBasketPanel("cart")}
+            onMove={(product) => void addToBasket(product, true)}
+          />
+        )}
+        {variantPick && (
+          <VariantDialog
+            key={variantPick.product.product_id}
+            product={variantPick.product}
+            move={variantPick.move}
+            busy={basket.busy}
+            error={basket.error}
+            onClose={() => setVariantPick(null)}
+            onAdd={(sku) => void addToBasket(variantPick.product, variantPick.move, sku)}
+          />
+        )}
+        {persistentShop && !basketPanel && !variantPick && (basket.notice || basket.error) && (
+          <div className="store-basket-feedback">
+            <span role={basket.error ? "alert" : "status"}>{basket.error || basket.notice}</span>
+            {basket.error && (
+              <button type="button" onClick={() => void basket.load()}>
+                Refresh
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="Dismiss shopping update"
+              onClick={() => {
+                basket.setNotice("");
+                basket.setError("");
+              }}
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
+        )}
         <div className="chat-workspace">
           {portalUser && storefront && showHistory && (
             <ConversationHistory

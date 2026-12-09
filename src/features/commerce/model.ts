@@ -13,6 +13,14 @@ type DemoInventory = {
   variants: DemoVariant[];
 };
 
+export function variantLabel(options: Record<string, string>) {
+  return (
+    Object.entries(options)
+      .map(([field, value]) => `${field[0].toUpperCase()}${field.slice(1)} ${value}`)
+      .join(" · ") || "Standard"
+  );
+}
+
 export function demoStockLabel(stock: { status: StockStatus }) {
   if (stock.status === "sold_out") return "Sold out";
   return stock.status === "low_stock" ? "Low stock" : "In stock";
