@@ -266,13 +266,11 @@ const priceFormatter = new Intl.NumberFormat("en-US", {
 
 export function ShoppingFacets({
   current,
-  taskId,
   messages,
   disabled,
   onSend,
 }: {
   current: Commerce["preferences"];
-  taskId?: number;
   messages: Message[];
   disabled: boolean;
   onSend: (text: string) => void;
@@ -281,7 +279,7 @@ export function ShoppingFacets({
   const [expanded, setExpanded] = useState(false);
   const fieldsId = useId();
   const task =
-    current.tasks.find((item) => item.id === (taskId ?? selected)) ??
+    current.tasks.find((item) => item.id === selected) ??
     current.tasks.find((item) => item.id === current.active_task_id) ??
     current.tasks[0];
   if (!task) return null;
@@ -309,7 +307,7 @@ export function ShoppingFacets({
         Filters{applied > 0 ? ` (${applied})` : ""}
       </button>
       <div className="store-facet-fields" id={fieldsId}>
-        {taskId === undefined && current.tasks.length > 1 && (
+        {current.tasks.length > 1 && (
           <label>
             Shopping item
             <select

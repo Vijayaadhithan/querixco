@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { interpretShopTurn } from "./shop-conversation";
 import type { Basket } from "./shop-basket";
-import type { Commerce, Product } from "./model";
+import type { Commerce, Message, Product } from "./model";
 
 const empty: Basket = { cart: [], wishlist: [], cart_count: 0, subtotal: "0.00", currency: "USD" };
 function product(position: number, price: number): Product {
@@ -47,7 +47,7 @@ it("uses a group or an explicitly named earlier search and clarifies duplicate n
   ];
   const multi = { ...current, commerce: { ...commerce, groups } };
   expect(interpretShopTurn("add 3,5 to cart", [multi], empty)).toHaveProperty("clarify");
-  expect(interpretShopTurn("add 3,5 to cart", [{ ...multi, taskId: 1 }], empty)).toEqual({
+  expect(interpretShopTurn("add 3,5 to cart in task 1", [multi], empty)).toEqual({
     result_id: 42,
     changes: [add(products[2]), add(products[4])],
   });
@@ -140,4 +140,52 @@ it("uses cart row numbers and exact variants for removal", () => {
     clarify: "Your cart has 2 items. Use only the numbers shown in your cart.",
   });
   expect(command("Remove Jacket 1 from my cart")).toHaveProperty("clarify");
+});
+
+it("adds the exact products across a grouped result when the shopper says add them", () => {
+  const groups = [
+    { task_id: 1, query: "Shampoo", action: "recommend", reply: "", products: [products[0]] },
+    {
+      task_id: 2,
+      query: "moisturizer",
+      action: "recommend",
+      reply: "",
+      products: products.slice(2, 4),
+    },
+  ];
+  const batch = { ...current, commerce: { ...commerce, action: "multi", groups } };
+  const command = (text: string) => interpretShopTurn(text, [batch], empty);
+  const expected = { result_id: 42, changes: [products[0], products[2], products[3]].map(add) };
+  expect(command("add them to the cart")).toEqual(expected);
+  expect(command("add them to teh car")).toEqual(expected);
+  expect(command("add them to my shopping cart")).toEqual(expected);
+  expect(command("add both from moisturizer to the cart")).toEqual({
+    result_id: 42,
+    changes: [products[2], products[3]].map(add),
+  });
+  expect(command("add both to cart")).toHaveProperty("clarify");
+  expect(command("add two of them to cart")).toHaveProperty("clarify");
+  expect(command("add 1 product from shampoo and 2 from moisturizer")).toEqual(expected);
+  expect(command("add 2 products from shampoo and 2 from moisturizer")).toHaveProperty("clarify");
+});
+
+it("uses the compared items for a plural cart request and limits batch size", () => {
+  const compared: Message = {
+    id: 57,
+    role: "assistant",
+    content: "Comparison",
+    commerce: { ...commerce, action: "compare", products: [products[1], products[3]] },
+  };
+  expect(interpretShopTurn("Add them to my cart", [current], empty, compared)).toEqual({
+    result_id: 42,
+    changes: [products[1], products[3]].map(add),
+  });
+  const large = Array.from({ length: 21 }, (_, index) => product(index + 1, 10));
+  expect(
+    interpretShopTurn(
+      "add them to my cart",
+      [{ ...current, commerce: { ...commerce, products: large } }],
+      empty,
+    ),
+  ).toHaveProperty("clarify");
 });

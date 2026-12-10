@@ -234,7 +234,6 @@ export function AssistantResponse({
   placement = "inline",
   prioritize = true,
   sort = "relevance",
-  resultTaskId,
   disabled,
   onSend,
 }: {
@@ -246,7 +245,6 @@ export function AssistantResponse({
   placement?: "inline" | "chat" | "timeline";
   prioritize?: boolean;
   sort?: ProductSort;
-  resultTaskId?: number;
   disabled: boolean;
   onSend: (message: string) => void;
 }) {
@@ -382,29 +380,25 @@ export function AssistantResponse({
             <section
               className="chat-product-response"
               key={group.task_id}
-              hidden={resultTaskId !== undefined && resultTaskId !== group.task_id}
               aria-label={group.query || "Product suggestions"}
             >
-              {groups.length > 1 && resultTaskId === undefined && (
-                <h3>{group.query || `Task ${group.task_id}`}</h3>
-              )}
+              {groups.length > 1 && <h3>{group.query || `Task ${group.task_id}`}</h3>}
               {placement === "inline" && <p className="chat-prose">{intro}</p>}
-              {hasResultList &&
-                (!storefrontResults || (groups.length > 1 && resultTaskId === undefined)) && (
-                  <div className="chat-results-bar">
-                    <p className="chat-results-count">
-                      {optionsCount}{" "}
-                      {storefrontResults
-                        ? optionsCount === 1
-                          ? "result"
-                          : "results"
-                        : optionsCount === 1
-                          ? "option in this batch"
-                          : "options in this batch"}
-                    </p>
-                    {!storefrontResults && followUps}
-                  </div>
-                )}
+              {hasResultList && (!storefrontResults || groups.length > 1) && (
+                <div className="chat-results-bar">
+                  <p className="chat-results-count">
+                    {optionsCount}{" "}
+                    {storefrontResults
+                      ? optionsCount === 1
+                        ? "result"
+                        : "results"
+                      : optionsCount === 1
+                        ? "option in this batch"
+                        : "options in this batch"}
+                  </p>
+                  {!storefrontResults && followUps}
+                </div>
+              )}
               {group.action === "compare" && (
                 <Comparison
                   products={group.products}

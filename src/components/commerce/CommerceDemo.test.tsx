@@ -1225,6 +1225,109 @@ it("keeps cart commands from entering product search through either input", asyn
   expect(element.textContent).toContain("Four cotton shirts.");
 });
 
+it("lets the shopper click Send after a clarification and adds the three shown products", async () => {
+  const products = SAMPLE_PRODUCTS.slice(0, 3);
+  const preferences = {
+    active_task_id: 1,
+    tasks: [
+      { id: 1, query: "shampoo", filters: {} },
+      { id: 2, query: "moisturizer", filters: {} },
+    ],
+  };
+  const groups = [
+    {
+      task_id: 1,
+      query: "Add 1 product from shampoo",
+      action: "recommend",
+      reply: "",
+      products: products.slice(0, 1),
+    },
+    {
+      task_id: 2,
+      query: "2 from moisturizer",
+      action: "recommend",
+      reply: "",
+      products: products.slice(1),
+    },
+  ];
+  vi.mocked(client.connectLive).mockResolvedValueOnce({
+    sessionId: "browser-beauty",
+    conversationId: "beauty",
+    preferences,
+    messages: [
+      { role: "user", id: 1, content: "add 1 product from shampoo and 2 from moisturizer" },
+      {
+        role: "assistant",
+        id: 2,
+        content: "I found three results.",
+        commerce: { action: "multi", products, groups, preferences },
+      },
+      { role: "user", id: 3, content: "add them to teh car" },
+      {
+        role: "assistant",
+        id: 4,
+        content: "Which product do you mean?",
+        commerce: { action: "clarify", products: [], preferences },
+      },
+    ],
+  });
+  const cartRequests: Record<string, unknown>[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/shop/chat")) {
+        cartRequests.push(JSON.parse(String(init?.body)));
+        return Response.json({
+          message_id: 6,
+          reply: "Added to your cart.",
+          commerce: { action: "basket", products: [], preferences, basket_source: "cart" },
+        });
+      }
+      if (url.endsWith("/shop"))
+        return Response.json({
+          cart: [],
+          wishlist: [],
+          cart_count: 0,
+          subtotal: "0.00",
+          currency: "USD",
+        });
+      return Response.json({ products });
+    }),
+  );
+  await act(async () =>
+    root.render(
+      <PortalContext.Provider value={{ ...testUser, storefronts: ["beauty"] }}>
+        <CommerceDemo storefront="beauty" />
+      </PortalContext.Provider>,
+    ),
+  );
+
+  await submitText("add the other product to the cart");
+  expect(element.querySelector(".store-basket-alert")?.textContent).toContain("Which product");
+  const input = element.querySelector("textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+      input,
+      "add them to the cart",
+    );
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(element.querySelector(".store-basket-alert")).toBeNull();
+  const send = button("Send message");
+  expect(send.disabled).toBe(false);
+  await act(async () => send.click());
+  expect(cartRequests).toEqual([
+    expect.objectContaining({
+      result_id: 2,
+      changes: products.map(({ product_id }) => ({ action: "add", product_id })),
+    }),
+  ]);
+  expect(client.sendLive).not.toHaveBeenCalled();
+  expect(element.textContent).toContain("Added to your cart.");
+  expect(input.disabled).toBe(false);
+  expect(element.querySelector('[aria-label="Result groups"]')).toBeNull();
+});
+
 it("renders clarifications in their own turns without moving earlier cards", async () => {
   const clarify = {
     message_id: 2,
@@ -1502,18 +1605,12 @@ it("keeps the Beauty conversation connected to its result groups and restores th
   const groups = () =>
     element.querySelectorAll(".store-turn:last-child .chat-product-response:not([hidden])");
   expect(groups()).toHaveLength(2);
+  expect(element.querySelector('[aria-label="Result groups"]')).toBeNull();
+  expect([...groups()].map((group) => group.getAttribute("aria-label"))).toEqual([
+    "moisturizer",
+    "shampoo",
+  ]);
   scroll.scrollTop = 120;
-  await act(async () => button("shampoo, 2 results").click());
-  expect([...groups()].map((group) => group.getAttribute("aria-label"))).toEqual(["shampoo"]);
-  expect(
-    element.querySelector(".store-result-groups [aria-pressed='true']")?.textContent,
-  ).toContain("shampoo");
-  expect((element.querySelector(".store-facets label select") as HTMLSelectElement).value).toBe(
-    "14.99",
-  );
-  expect(scroll.scrollTop).toBe(0);
-  await act(async () => button("All results").click());
-  expect(scroll.scrollTop).toBe(120);
   const navigation = element.querySelector(".store-result-navigation")!;
   expect(navigation.contains(button("Browse collections"))).toBe(true);
   await act(async () => button("Browse collections").click());

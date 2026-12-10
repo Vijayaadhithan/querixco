@@ -33,7 +33,7 @@ export type ShopTurn =
       source_query?: string;
     };
 
-type ScopedBatch = { id: number; commerce: Commerce; sort: ProductSort; taskId?: number };
+type ScopedBatch = { id: number; commerce: Commerce; sort: ProductSort };
 export type ShopInterpretation = ShopTurn | { clarify: string } | null;
 
 function number(word: string) {
@@ -111,6 +111,18 @@ function matchingProducts(
   );
 }
 
+function groupCounts(reference: string) {
+  const clauses = reference.split(
+    /\s+(?:and|&)\s+(?=\w+\s+(?:(?:products?|items?|options?)\s+)?from\s+)/,
+  );
+  const matches = clauses.map((clause) =>
+    /^(\w+)\s+(?:(products?|items?|options?)\s+)?from\s+(?:the\s+)?(.+)$/.exec(clause),
+  );
+  if (!matches.every((match) => match !== null) || (matches.length === 1 && !matches[0][2]))
+    return null;
+  return matches.map((match) => ({ count: number(match[1]), name: match[3] }));
+}
+
 function variantMatches(actual: string, requested: string) {
   const aliases: Record<string, string> = {
     small: "s",
@@ -166,7 +178,13 @@ export function interpretShopTurn(
   storefront?: StorefrontID,
   now = new Date(),
 ): ShopInterpretation {
-  const text = shopMessage(message);
+  const original = shopMessage(message);
+  const text = /^(?:(?:please|can you|could you|i want to)\s+)*(?:add|put|move)\b/.test(original)
+    ? original.replace(
+        /\b(to|in|into) (?:teh cart?|(?:my |the )?shopping cart)(?=(?:,? please)?$)/,
+        "$1 the cart",
+      )
+    : original;
   const removal = cartRemovalCommand(message);
   if (removal?.type === "empty") return { empty_cart: true };
   if (removal) {
@@ -258,8 +276,14 @@ export function interpretShopTurn(
       changes: [{ action: "quantity", product_id: target.product_id, sku: target.sku, quantity }],
     };
   }
-  if (!mutation || (!list && !/^(?:save|unsave|cart)$/.test(mutation[1]))) return null;
+  if (!mutation) return null;
   const verb = mutation[1];
+  let reference = mutation[2]
+    .replace(/\s+please$/, "")
+    .replace(/\s+(?:to|in|into|from|out of|off)\s+(?:(?:my|the)\s+)?(?:cart|wish\s*list)\b.*/, "")
+    .trim();
+  const groupedAdd = verb === "add" && list !== "wishlist" ? groupCounts(reference) : null;
+  if (!list && !groupedAdd && !/^(?:save|unsave|cart)$/.test(verb)) return null;
   if (
     verb === "save" &&
     !list &&
@@ -270,11 +294,6 @@ export function interpretShopTurn(
     return {
       clarify: "Send each cart or wishlist action separately so I can apply it to the right items.",
     };
-  let reference = mutation[2]
-    .replace(/\s+please$/, "")
-    .replace(/\s+(?:to|in|into|from|out of|off)\s+(?:(?:my|the)\s+)?(?:cart|wish\s*list)\b.*/, "")
-    .trim();
-
   if (["remove", "delete", "take", "unsave"].includes(verb)) {
     const indexes = positions(reference);
     const item =
@@ -322,12 +341,45 @@ export function interpretShopTurn(
   const groups = latestGroups([
     { id: batch.id, role: "assistant", content: "", commerce: batch.commerce },
   ]);
-  const taskId = namedTask ? Number(namedTask[1]) : batch.taskId;
-  const namedGroups = groups.filter(
-    (group) => group.query && reference.endsWith(" for " + group.query.toLowerCase()),
-  );
-  if (namedGroups.length === 1)
-    reference = reference.slice(0, -(" for " + namedGroups[0].query!.length));
+  if (groupedAdd) {
+    const count = groupedAdd.reduce((sum, group) => sum + group.count, 0);
+    if (groupedAdd.some((group) => group.count < 1 || group.count > limit) || count > limit)
+      return { clarify: `Choose up to ${limit} products to add at a time.` };
+    const groupsUsed = new Set<number>();
+    const products: Product[] = [];
+    for (const request of groupedAdd) {
+      const matching = groups.filter(
+        (group) => group.query && shopMessage(group.query) === request.name,
+      );
+      if (matching.length !== 1 || groupsUsed.has(matching[0].task_id))
+        return {
+          clarify: `Which result group did you mean by “${request.name}”? Use the group name or task number shown with the products.`,
+        };
+      const group = matching[0];
+      if (group.products.length < request.count)
+        return {
+          clarify: `${group.query} has only ${group.products.length} matching products. Choose a smaller count.`,
+        };
+      groupsUsed.add(group.task_id);
+      products.push(...orderProducts(group.products, batch.sort).slice(0, request.count));
+    }
+    const ids = new Set(products.map((product) => product.product_id));
+    if (ids.size !== count)
+      return {
+        clarify: "Some results appear in more than one group. Name the distinct products to add.",
+      };
+    return {
+      result_id: batch.id,
+      changes: [...ids].map((product_id) => ({ action: "add", product_id })),
+    };
+  }
+  const taskId = namedTask ? Number(namedTask[1]) : undefined;
+  const namedGroupSuffix = /\s+(?:for|from)\s+(?:the\s+)?(.+)$/.exec(reference);
+  const namedGroups = namedGroupSuffix
+    ? groups.filter((group) => group.query && shopMessage(group.query) === namedGroupSuffix[1])
+    : [];
+  if (namedGroups.length === 1 && namedGroupSuffix)
+    reference = reference.slice(0, namedGroupSuffix.index);
   const scoped =
     taskId !== undefined
       ? groups.filter((group) => group.task_id === taskId)
@@ -340,7 +392,7 @@ export function interpretShopTurn(
   if (numbered.length && scoped.length !== 1)
     return {
       clarify:
-        "Which result group do those option numbers belong to? Select a group above or name it in your request.",
+        "Which result group do those option numbers belong to? Include its name or task number in your request.",
     };
 
   let products = scoped.flatMap((group) => orderProducts(group.products, batch.sort));
@@ -357,11 +409,27 @@ export function interpretShopTurn(
       clarify:
         "Which two products should I compare for price? You can also ask for the cheapest option.",
     };
-  const requested = matchingProducts(reference, numbered, products, subjectId);
+  const plural =
+    /^(?:them|these|those|(?:these|those|both|all) (?:items|products|options|results)|both|all|all (?:of )?(?:them|these|those|the (?:items|products|options|results)))$/.test(
+      reference,
+    );
+  if (plural && !ordinalSearch && !namedTask && !namedGroups.length) {
+    if (lastBasket)
+      return {
+        clarify: "Name the products or result group you want to use for this cart request.",
+      };
+    if (lastReply?.commerce?.action === "compare") {
+      const compared = new Set(lastReply.commerce.products.map((product) => product.product_id));
+      products = products.filter((product) => compared.has(product.product_id));
+      if (new Set(products.map((product) => product.product_id)).size !== compared.size)
+        return { clarify: "Name the products or use their option numbers from the results." };
+    }
+  }
+  const requested = plural ? products : matchingProducts(reference, numbered, products, subjectId);
   if (
     !requested.length ||
     requested.some((product) => !product) ||
-    (!numbered.length && requested.length !== 1)
+    (!plural && !numbered.length && requested.length !== 1)
   )
     return {
       clarify:
@@ -372,6 +440,15 @@ export function interpretShopTurn(
       .filter((product) => product !== undefined)
       .map((product) => [product.product_id, product]),
   );
+  if (plural && /^both\b/.test(reference) && unique.size !== 2)
+    return { clarify: "Which two products do you mean? Use their names or option numbers." };
+  if (unique.size > limit)
+    return { clarify: `Choose up to ${limit} products by name, option number, or result group.` };
+  if (plural && count && !/\bunits? of\b/.test(mutation[2]))
+    return {
+      clarify:
+        "Name the products or use their option numbers when adding only some of these results.",
+    };
   const changes: BasketChange[] = [];
   for (const [product_id, product] of unique) {
     if (action === "save") {

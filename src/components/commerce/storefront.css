@@ -1079,48 +1079,6 @@
   font-size: 11px;
 }
 
-.store-result-groups {
-  display: flex;
-  flex: 0 0 auto;
-  gap: 6px;
-  width: min(100%, var(--shop-max));
-  margin-inline: auto;
-  padding: 7px var(--shop-gutter);
-  overflow-x: auto;
-  overscroll-behavior-inline: contain;
-}
-.store-result-groups button {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  max-width: min(250px, 75%);
-  padding: 4px 10px;
-  border: 1px solid var(--c-line);
-  border-radius: 99px;
-  background: var(--c-paper);
-  color: var(--c-ink);
-  font-size: 12px;
-  white-space: nowrap;
-}
-.store-result-groups button:hover,
-.store-result-groups button[aria-pressed="true"] {
-  border-color: #a0b7a8;
-  background: #e7eee4;
-  color: var(--c-link);
-}
-.store-result-groups span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.store-result-groups span::first-letter {
-  text-transform: uppercase;
-}
-.store-result-groups small {
-  color: var(--c-muted);
-  font-variant-numeric: tabular-nums;
-}
 .store-search-results .chat-product-response[hidden] {
   display: none;
 }
@@ -1372,9 +1330,6 @@
   }
 }
 @media (max-width: 640px) {
-  .store-result-groups button {
-    min-height: 40px;
-  }
   .store-header-main {
     grid-template-columns: 1fr auto;
     gap: 5px 10px;

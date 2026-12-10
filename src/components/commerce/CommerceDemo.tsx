@@ -163,7 +163,6 @@ export function CommerceDemo({
   const [saved, setSaved] = useState<Product[]>([]);
   const [showSaved, setShowSaved] = useState(false);
   const [resultSort, setResultSort] = useState<ProductSort>("relevance");
-  const [resultTaskId, setResultTaskId] = useState<number | null>(null);
   const [question, setQuestion] = useState<ProductQuestion | null>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
   const section = storefront ? STOREFRONTS[storefront] : undefined;
@@ -262,13 +261,7 @@ export function CommerceDemo({
   const resultCount = resultBatch?.products.length ?? 0;
   const showCatalog = catalogView || (!state.messages.length && !pending);
   const showCollections = showCatalog && Boolean(portalUser || (initialized && state.sessionId));
-  const resultGroups = resultBatch?.groups ?? [];
-  const selectedGroup =
-    resultGroups.length > 1
-      ? resultGroups.find((group) => group.task_id === resultTaskId)
-      : undefined;
-  const visibleCount = selectedGroup?.products.length ?? resultCount;
-  const resultView = showCatalog ? "catalog" : `results:${selectedGroup?.task_id ?? "all"}`;
+  const resultView = showCatalog ? "catalog" : "results";
   const browsingFromChat = showCatalog && Boolean(state.messages.length || pending);
   const searchNeedsReply =
     !busy && Boolean(error || pending || lastResponse?.commerce?.action === "clarify");
@@ -277,7 +270,6 @@ export function CommerceDemo({
   );
   const facetPreferences = {
     ...state.preferences,
-    active_task_id: selectedGroup?.task_id ?? state.preferences.active_task_id,
     tasks: tasks.filter((task) => latestTaskIds.has(task.id)),
   };
   const showFacets = Boolean(
@@ -322,16 +314,6 @@ export function CommerceDemo({
     rememberResultPosition();
     focusResultsHeading.current = true;
     setCatalogView(false);
-  }
-
-  function chooseResultGroup(taskId: number | null) {
-    rememberResultPosition();
-    setResultTaskId(taskId);
-    const nextView = `results:${taskId ?? "all"}`;
-    if (!resultPositions.current.has(nextView)) {
-      const activeTurn = turns.find((turn) => turn.reply === lastBatch);
-      pendingResultTurn.current = activeTurn?.id ?? null;
-    }
   }
 
   useLayoutEffect(() => {
@@ -469,7 +451,6 @@ export function CommerceDemo({
     setConfirmDelete(false);
     setShowContext(false);
     setResultSort("relevance");
-    setResultTaskId(null);
     resultPositions.current.clear();
     pendingResultTurn.current = null;
     historyReading.current = false;
@@ -1105,7 +1086,6 @@ export function CommerceDemo({
                 id: message.id,
                 commerce: message.commerce,
                 sort: (message === lastBatch ? resultSort : "relevance") as ProductSort,
-                taskId: message === lastBatch ? selectedGroup?.task_id : undefined,
               },
             ]
           : [],
@@ -1539,10 +1519,8 @@ export function CommerceDemo({
                         </h2>
                         {resultBatch && (
                           <p>
-                            {selectedGroup && visibleCount !== resultCount
-                              ? `${visibleCount} of ${resultCount} results`
-                              : `${visibleCount} ${visibleCount === 1 ? "result" : "results"}`}{" "}
-                            · Historical prices in USD
+                            {resultCount} {resultCount === 1 ? "result" : "results"} · Historical
+                            prices in USD
                           </p>
                         )}
                       </div>
@@ -1678,33 +1656,6 @@ export function CommerceDemo({
                     </div>
                   </div>
                   <div className="store-results-pane" hidden={workspaceView === "chat"}>
-                    {!showCatalog && resultGroups.length > 1 && (
-                      <div className="store-result-groups" role="group" aria-label="Result groups">
-                        <button
-                          type="button"
-                          aria-pressed={!selectedGroup}
-                          onClick={() => chooseResultGroup(null)}
-                        >
-                          All results
-                        </button>
-                        {resultGroups.map((group) => {
-                          const label = group.query || `Search ${group.task_id}`;
-                          const count = group.products.length;
-                          return (
-                            <button
-                              key={group.task_id}
-                              type="button"
-                              aria-label={`${label}, ${count} ${count === 1 ? "result" : "results"}`}
-                              aria-pressed={selectedGroup?.task_id === group.task_id}
-                              onClick={() => chooseResultGroup(group.task_id)}
-                            >
-                              <span>{label}</span>
-                              <small>{count}</small>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
                     {!catalogView && busy && pending && resultBatch && !provisionalBatch && (
                       <p className="shop-update-note" role="status">
                         Showing your previous results while we find your next matches.
@@ -1749,7 +1700,6 @@ export function CommerceDemo({
                                   {showFilters && (
                                     <ShoppingFacets
                                       current={facetPreferences}
-                                      taskId={selectedGroup?.task_id}
                                       messages={lastBatch ? [lastBatch] : []}
                                       disabled={busy || Boolean(pending)}
                                       onSend={(text) => void send(text)}
@@ -1761,9 +1711,6 @@ export function CommerceDemo({
                                       commerce={reply.commerce}
                                       placement="timeline"
                                       previousGroups={turn.previousGroups}
-                                      resultTaskId={
-                                        activeBatch ? selectedGroup?.task_id : undefined
-                                      }
                                       sort={activeBatch ? resultSort : "relevance"}
                                       actionable={
                                         !reply.superseded &&
@@ -1818,7 +1765,6 @@ export function CommerceDemo({
                                         content={streamText}
                                         commerce={streamCommerce}
                                         placement="timeline"
-                                        resultTaskId={selectedGroup?.task_id}
                                         sort={resultSort}
                                         sample={false}
                                         actionable={false}
@@ -2169,7 +2115,10 @@ export function CommerceDemo({
                       ref={input}
                       id="commerce-message"
                       value={draft}
-                      onChange={(event) => setDraft(event.target.value)}
+                      onChange={(event) => {
+                        setDraft(event.target.value);
+                        if (shopPrompt) setShopPrompt("");
+                      }}
                       placeholder={
                         section
                           ? workspaceView === "chat"
