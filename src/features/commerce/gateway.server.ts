@@ -4,8 +4,14 @@ export type CommerceEnv = {
   COMMERCE_API_TOKEN?: string;
   COMMERCE_SESSION_SECRET?: string;
 };
-import { isCartVariantSelection, type CartVariantSelection, type Product } from "./model";
-import { cartRemovalCommand } from "./shop-conversation";
+import {
+  isCartVariantSelection,
+  isSalesResultSort,
+  type CartVariantSelection,
+  type Product,
+  type SalesResultSort,
+} from "./model";
+import { cartRemovalCommand, priceBasedCartRemoval } from "./shop-conversation";
 import { isStorefront, type StorefrontID } from "./storefronts";
 import {
   handlePortalRequest,
@@ -146,9 +152,11 @@ async function safeResponse(response: Response) {
     retry && /^\d+$/.test(retry) ? { "retry-after": retry } : undefined,
   );
 }
-async function messageBody(
-  request: Request,
-): Promise<{ message: string; cart_variants?: CartVariantSelection } | null> {
+async function messageBody(request: Request): Promise<{
+  message: string;
+  cart_variants?: CartVariantSelection;
+  sales_result_sort?: SalesResultSort;
+} | null> {
   if (!request.headers.get("content-type")?.startsWith("application/json")) return null;
   const reader = request.body?.getReader();
   if (!reader) return null;
@@ -176,12 +184,14 @@ async function messageBody(
       typeof body.message !== "string" ||
       !body.message.trim() ||
       encoder.encode(body.message).length > 4000 ||
-      (body.cart_variants !== undefined && !isCartVariantSelection(body.cart_variants))
+      (body.cart_variants !== undefined && !isCartVariantSelection(body.cart_variants)) ||
+      (body.sales_result_sort !== undefined && !isSalesResultSort(body.sales_result_sort))
     )
       return null;
     return {
       message: body.message,
       ...(body.cart_variants ? { cart_variants: body.cart_variants } : {}),
+      ...(body.sales_result_sort ? { sales_result_sort: body.sales_result_sort } : {}),
     };
   } catch {
     return null;
@@ -453,7 +463,7 @@ export async function handleCommerceRequest(request: Request, env: CommerceEnv):
         return json({ error: "Please enter a message of at most 4,000 UTF-8 bytes." }, 422);
       // A tab running an older client can send a cart command to the search endpoint.
       const removal = cartRemovalCommand(body.message);
-      if (removal)
+      if (removal && !priceBasedCartRemoval(body.message))
         return json(
           {
             error:

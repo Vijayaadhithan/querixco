@@ -41,7 +41,7 @@ it.each(["clothing", "beauty", "footwear", "fashion"] as const)(
     await act(async () =>
       element.querySelector<HTMLButtonElement>(".store-product-title")!.click(),
     );
-    expect(element.querySelector("dialog")?.textContent).toContain("A closer look");
+    expect(element.querySelector("dialog")?.textContent).toContain("Product details");
     expect(send).not.toHaveBeenCalled();
     expect(fetch).toHaveBeenCalledTimes(1);
   },

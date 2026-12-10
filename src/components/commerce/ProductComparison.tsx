@@ -1,5 +1,5 @@
 import { ProductCard } from "./ProductCard";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   attributeText,
   demoStockLabel,
@@ -14,12 +14,12 @@ export function Comparison({
   products,
   sample,
   onDetails,
-  disabled,
+  navigation,
 }: {
   products: Product[];
   sample: boolean;
   onDetails?: (product: Product) => void;
-  disabled: boolean;
+  navigation?: (product: Product, index: number) => ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
   const hasInventory = products.some((product) => product.demo_inventory);
@@ -69,14 +69,14 @@ export function Comparison({
           <tr>
             <th>Attribute</th>
             {products.map((product, index) => (
-              <th key={product.product_id} scope="col">
+              <th key={index} scope="col">
                 <small>Option {product.display_position ?? index + 1}</small>
                 <span title={product.title}>{product.title}</span>
+                {navigation?.(product, index)}
                 {onDetails && (
                   <button
                     type="button"
                     className="comparison-listing-link"
-                    disabled={disabled}
                     aria-label={`View ${product.title}`}
                     onClick={() => onDetails(product)}
                   >
@@ -127,14 +127,6 @@ export function Comparison({
     </div>
   );
 }
-function compareCommand(products: Product[], group: Group, ids: string[]) {
-  const positions = ids.map((id) => {
-    const index = products.findIndex((p) => p.product_id === id);
-    return products[index]?.display_position ?? index + 1;
-  });
-  return `Compare option ${positions[0]} and option ${positions[1]} in task ${group.task_id} (referring to ${ids.join(" and ")} in task ${group.task_id})`;
-}
-
 export function ProductOptions({
   group,
   maximum,
@@ -146,8 +138,7 @@ export function ProductOptions({
   disabled,
   onDetails,
   onAsk,
-  onSimilar,
-  onSend,
+  onCompare,
 }: {
   group: Group;
   maximum?: string | number | null;
@@ -159,14 +150,14 @@ export function ProductOptions({
   disabled: boolean;
   onDetails?: (p: Product) => void;
   onAsk?: (p: Product) => void;
-  onSimilar?: (p: Product) => void;
-  onSend: (message: string) => void;
+  onCompare?: (selected: Product[], pool: Product[]) => void;
 }) {
   const [chosen, setChosen] = useState<string[]>([]);
   const { products } = group;
+  const ordered = orderProducts(products, sort);
   const details = group.action === "details";
   const hasOptionNumbers = group.action === "recommend";
-  const canCompare = Boolean(onDetails) && products.length > 1 && !details;
+  const canCompare = Boolean(onCompare) && products.length > 1 && !details;
   const common =
     products.length > 1
       ? (products[0].why_recommended ?? []).filter((reason) =>
@@ -205,7 +196,7 @@ export function ProductOptions({
         role="region"
         aria-label="Product options"
       >
-        {orderProducts(products, sort).map((product, index) => {
+        {ordered.map((product, index) => {
           const selected = chosen.includes(product.product_id);
           return (
             <ProductCard
@@ -240,7 +231,6 @@ export function ProductOptions({
               }
               onAsk={onAsk ? () => onAsk(product) : undefined}
               onDetails={onDetails ? () => onDetails(product) : undefined}
-              onSimilar={onSimilar ? () => onSimilar(product) : undefined}
             />
           );
         })}
@@ -263,69 +253,17 @@ export function ProductOptions({
           </button>
           <button
             disabled={chosen.length !== 2 || disabled}
-            onClick={() => onSend(compareCommand(products, group, chosen))}
+            onClick={() =>
+              onCompare?.(
+                ordered.filter((p) => chosen.includes(p.product_id)),
+                ordered,
+              )
+            }
           >
             Compare selected products
           </button>
         </div>
       )}
     </>
-  );
-}
-
-export function ComparePicker({
-  products,
-  group,
-  disabled,
-  onSend,
-}: {
-  products: Product[];
-  group: Group;
-  disabled: boolean;
-  onSend: (text: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [chosen, setChosen] = useState<string[]>([]);
-  if (products.length < 2) return null;
-  const submit = (ids: string[]) => {
-    onSend(compareCommand(products, group, ids));
-    setOpen(false);
-    setChosen([]);
-  };
-  if (products.length === 2) return null;
-  return (
-    <div className="chat-compare-picker">
-      <button aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}>
-        {group.action === "compare" ? "Choose different products" : "Choose products to compare"}
-      </button>
-      {open && (
-        <fieldset disabled={disabled}>
-          <legend>Choose two products</legend>
-          {products.map((p) => {
-            const selected = chosen.includes(p.product_id);
-            return (
-              <label key={p.product_id}>
-                <input
-                  type="checkbox"
-                  checked={selected}
-                  disabled={!selected && chosen.length >= 2}
-                  onChange={() =>
-                    setChosen(
-                      selected
-                        ? chosen.filter((id) => id !== p.product_id)
-                        : [...chosen, p.product_id],
-                    )
-                  }
-                />
-                {p.title} · {productPrice(p)}
-              </label>
-            );
-          })}
-          <button disabled={chosen.length !== 2} onClick={() => submit(chosen)}>
-            Compare selected products
-          </button>
-        </fieldset>
-      )}
-    </div>
   );
 }

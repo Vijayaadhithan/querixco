@@ -152,6 +152,15 @@ const cartItemsWording = new RegExp(
   `^(?:remove|delete|take|unsave|empty|clear) (.+?) (?:from|in|out of|off) ${cartName}(?:[,.]? remove (?:it|them))?$`,
 );
 
+export function priceBasedCartRemoval(message: string): boolean {
+  const text = shopMessage(message)
+    .replace(/^(?:(?:please|can you|could you|would you)[, ]+)+/, "")
+    .replace(/,? please$/, "");
+  return new RegExp(
+    `^(?:actually,? +)?(?:remove|take out) (?:the )?(?:most expensive|more expensive|expensive|priciest|highest[- ]priced) (?:one|option|item) (?:from|of) ${cartName}$`,
+  ).test(text);
+}
+
 export function cartRemovalCommand(
   message: string,
 ): { type: "empty" } | { type: "remove"; reference?: string } | null {

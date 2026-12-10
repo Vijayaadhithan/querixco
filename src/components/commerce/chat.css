@@ -1281,26 +1281,10 @@
     display: block;
   }
 }
-.chat-compare-picker fieldset {
-  display: grid;
-  gap: 8px;
-  border: 1px solid var(--c-line);
-  border-radius: 12px;
-  padding: 12px;
-  margin-top: 8px;
-}
-.chat-compare-picker legend,
 .chat-manage-history,
 .comparison-disclosure {
   font-size: 13px;
   color: var(--c-muted);
-}
-.chat-compare-picker label {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 0;
-  font-size: 14px;
 }
 .comparison-disclosure {
   padding: 10px;

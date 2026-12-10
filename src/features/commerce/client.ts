@@ -1,4 +1,4 @@
-import type { CartVariantSelection } from "./model";
+import type { CartVariantSelection, SalesResultSort } from "./model";
 import { commerceURL, type StorefrontID } from "./storefronts";
 import {
   EMPTY_CONVERSATION,
@@ -124,6 +124,7 @@ export async function sendLive(
   storefront?: StorefrontID,
   sessionId?: string,
   cartVariants?: CartVariantSelection,
+  salesResultSort?: SalesResultSort,
 ): Promise<LiveReply> {
   const started = performance.now();
   let firstUseful = false;
@@ -157,7 +158,11 @@ export async function sendLive(
       "idempotency-key": key,
       ...(sessionId ? { "x-commerce-session": sessionId } : {}),
     },
-    body: JSON.stringify({ message, ...(cartVariants ? { cart_variants: cartVariants } : {}) }),
+    body: JSON.stringify({
+      message,
+      ...(cartVariants ? { cart_variants: cartVariants } : {}),
+      ...(salesResultSort ? { sales_result_sort: salesResultSort } : {}),
+    }),
   });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));

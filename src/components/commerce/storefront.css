@@ -1744,3 +1744,42 @@
     min-height: 40px;
   }
 }
+
+.store-product-toolbar,
+.store-product-navigation {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.store-product-toolbar {
+  justify-content: space-between;
+}
+
+.store-product-toolbar:empty {
+  display: none;
+}
+
+.store-product-toolbar > .store-product-navigation {
+  margin-inline-start: auto;
+}
+
+.store-product-navigation button,
+.store-product-toolbar > button {
+  min-height: 2.75rem;
+  border: 1px solid var(--commerce-border, #d7e0d9);
+  border-radius: 0.5rem;
+  background: transparent;
+  color: inherit;
+  padding: 0.4rem 0.6rem;
+}
+
+.store-product-navigation button {
+  display: grid;
+  min-width: 2.75rem;
+  place-items: center;
+}
+
+.store-product-navigation button:disabled {
+  opacity: 0.4;
+}

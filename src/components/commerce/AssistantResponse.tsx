@@ -1,10 +1,17 @@
 import { Brand } from "@/components/marketing/Brand";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useShop } from "./ShopContext";
 import { usePortalUser } from "@/features/commerce/portal-context";
-import { latestGroups, type Commerce, type Group, type Product } from "@/features/commerce/model";
+import {
+  latestGroups,
+  orderProducts,
+  type Commerce,
+  type Group,
+  type Product,
+} from "@/features/commerce/model";
 import { STOREFRONTS, isStorefront } from "@/features/commerce/storefronts";
-import { Comparison, ComparePicker, ProductOptions } from "./ProductComparison";
+import { ProductOptions } from "./ProductComparison";
+import { ProductDialog, type ProductPreview } from "./ProductDialog";
 import type { ProductSort } from "@/features/commerce/model";
 
 function MoreResults({
@@ -135,6 +142,7 @@ function shortReply(text: string, opening: number) {
       (sentence, index) =>
         index < opening ||
         listingLimit.test(sentence) ||
+        /^Which option should I (?:save|add)\?/i.test(sentence) ||
         /^(?:Budget|Minimum rating):|^At least [\d,]+ customer ratings/i.test(sentence),
     )
     .join(" ");
@@ -258,15 +266,59 @@ export function AssistantResponse({
   const hasInventory = groups.some((group) =>
     group.products.some((product) => product.demo_inventory),
   );
-  if (commerce?.action === "basket")
+  const [preview, setPreview] = useState<ProductPreview | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  function openPreview(value: ProductPreview) {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setPreview(value);
+  }
+  function closePreview(restoreFocus = true) {
+    setPreview(null);
+    const target = opener.current;
+    if (restoreFocus) requestAnimationFrame(() => target?.focus({ preventScroll: true }));
+  }
+  const taskId = preview?.taskId;
+  const dialog = preview && (
+    <ProductDialog
+      preview={preview}
+      sample={sample}
+      disabled={disabled}
+      hideCart={!actionable || commerce?.action === "basket"}
+      onClose={closePreview}
+      onAsk={
+        actionable && shop?.ask && taskId
+          ? (product) => {
+              closePreview(false);
+              shop.ask?.(product, taskId);
+            }
+          : undefined
+      }
+      onSimilar={
+        actionable && !sample && taskId
+          ? (product) => {
+              closePreview(false);
+              onSend(`More like ${product.product_id} in task ${taskId}`);
+            }
+          : undefined
+      }
+    />
+  );
+  if (commerce?.action === "basket") {
+    const products = commerce.basket_comparison ?? [];
     return (
       <div className="chat-response-content">
         <p className="chat-prose">{content}</p>
-        {placement !== "chat" && (commerce.basket_comparison?.length ?? 0) > 1 && (
-          <Comparison products={commerce.basket_comparison!} sample={false} disabled={disabled} />
+        {placement !== "chat" && products.length > 1 && (
+          <div className="chat-suggestions">
+            <button type="button" onClick={() => openPreview({ products, pool: products })}>
+              Open comparison
+            </button>
+          </div>
         )}
+        {dialog}
       </div>
     );
+  }
   if (commerce?.handoff?.targets.length)
     return (
       <div className="chat-response-content">
@@ -324,36 +376,20 @@ export function AssistantResponse({
       {hasProducts &&
         groups.map((group) => {
           const earlier = previousGroups.find(
-            (g) =>
-              g.task_id === group.task_id &&
-              group.products.every((p) =>
-                g.products.some((candidate) => candidate.product_id === p.product_id),
+            (candidate) =>
+              candidate.task_id === group.task_id &&
+              group.products.every((product) =>
+                candidate.products.some((item) => item.product_id === product.product_id),
               ),
           );
-          const choices = group.action === "compare" && earlier ? earlier.products : group.products;
-          const viewDetails = actionable
-            ? (product: Product) =>
-                onSend(
-                  `Details about ${product.product_id.startsWith("sample:") ? (product.display_position ?? 1) : product.product_id} in task ${group.task_id}`,
-                )
-            : undefined;
-          const showSimilar =
-            actionable && !sample && group.action === "details"
-              ? (product: Product) =>
-                  onSend(`More like ${product.product_id} in task ${group.task_id}`)
-              : undefined;
+          const pool = orderProducts(earlier?.products ?? group.products, sort);
+          const browse = (products: Product[], choices = pool) =>
+            openPreview({ products, pool: choices, taskId: group.task_id });
+          const opensDialog = group.action === "compare" || group.action === "details";
           const optionsCount = group.products.length;
           const hasResultList = optionsCount > 0 && group.action === "recommend";
           const followUps = actionable && optionsCount > 0 && (
             <div className="chat-suggestions">
-              {group.action === "compare" && (
-                <ComparePicker
-                  products={choices}
-                  group={group}
-                  disabled={disabled}
-                  onSend={onSend}
-                />
-              )}
               <MoreResults
                 group={group}
                 sample={sample}
@@ -399,17 +435,16 @@ export function AssistantResponse({
                   {!storefrontResults && followUps}
                 </div>
               )}
-              {group.action === "compare" && (
-                <Comparison
-                  products={group.products}
-                  sample={sample}
-                  disabled={disabled}
-                  onDetails={viewDetails}
-                />
+              {optionsCount > 0 && opensDialog && (
+                <div className="chat-suggestions">
+                  <button type="button" onClick={() => browse(group.products)}>
+                    {group.action === "compare" ? "Open comparison" : "View listing details"}
+                  </button>
+                </div>
               )}
-              {group.action !== "compare" && optionsCount > 0 && (
+              {!opensDialog && optionsCount > 0 && (
                 <ProductOptions
-                  key={`${group.task_id}:${group.action}:${group.products.map((p) => p.product_id).join(",")}`}
+                  key={`${group.task_id}:${group.action}:${actionable}:${group.products.map((p) => p.product_id).join(",")}`}
                   maximum={
                     commerce?.preferences.tasks.find((task) => task.id === group.task_id)?.filters
                       .max_price
@@ -426,15 +461,15 @@ export function AssistantResponse({
                       ? (product) => shop.ask!(product, group.task_id)
                       : undefined
                   }
-                  onDetails={showSimilar ? undefined : viewDetails}
-                  onSimilar={showSimilar}
-                  onSend={onSend}
+                  onDetails={(product) => browse([product])}
+                  onCompare={browse}
                 />
               )}
               {(!hasResultList || storefrontResults) && followUps}
             </section>
           );
         })}
+      {dialog}
       {content && !timeline && (
         <details className="chat-full-response">
           <summary>Read full listing explanation</summary>

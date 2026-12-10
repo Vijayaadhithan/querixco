@@ -77,10 +77,13 @@ import {
 import {
   cartRemovalCommand,
   interpretShopTurn,
+  priceBasedCartRemoval,
   type ShopTurn,
 } from "@/features/commerce/shop-conversation";
 import {
   isCartVariantSelection,
+  isSalesResultSort,
+  type SalesResultSort,
   type CartVariantSelection,
   type Product,
 } from "@/features/commerce/model";
@@ -93,6 +96,7 @@ type Operation = {
   message: string;
   requestText?: string;
   cartVariants?: CartVariantSelection;
+  salesResultSort?: SalesResultSort;
 };
 type Pending = Operation & { sessionId?: string; following?: Operation[] };
 type ShoppingTurn = {
@@ -116,6 +120,7 @@ function restorePending(sessionId?: string, storageKey = PENDING_KEY): Pending |
       typeof value.message === "string" &&
       (value.requestText === undefined || typeof value.requestText === "string") &&
       (value.cartVariants === undefined || isCartVariantSelection(value.cartVariants)) &&
+      (value.salesResultSort === undefined || isSalesResultSort(value.salesResultSort)) &&
       (value.following === undefined ||
         (Array.isArray(value.following) &&
           value.following.every(
@@ -672,6 +677,7 @@ export function CommerceDemo({
       retry?: Pending,
       subject?: ProductQuestion | null,
       cartVariants?: CartVariantSelection,
+      salesResultSort?: SalesResultSort,
     ) => {
       const attachedRequest = subject
         ? `${text} (referring to ${subject.product.product_id} in task ${subject.taskId})`
@@ -690,6 +696,7 @@ export function CommerceDemo({
         if (
           retry ||
           cartVariants ||
+          salesResultSort ||
           !active ||
           !controller.current ||
           controller.current.signal.aborted
@@ -743,6 +750,7 @@ export function CommerceDemo({
         message: subject ? `About ${subject.product.title}: ${text}` : text,
         ...(attachedRequest ? { requestText: attachedRequest } : {}),
         ...(cartVariants ? { cartVariants } : {}),
+        ...(salesResultSort ? { salesResultSort } : {}),
         key: crypto.randomUUID(),
         sessionId: state.sessionId,
       };
@@ -785,6 +793,12 @@ export function CommerceDemo({
           const signal = controller.current.signal;
           while (true) {
             const sendingKey = operation.key;
+            const salesOptions: [CartVariantSelection?, SalesResultSort?] =
+              operation.salesResultSort
+                ? [operation.cartVariants, operation.salesResultSort]
+                : operation.cartVariants
+                  ? [operation.cartVariants]
+                  : [];
             const result = await sendLive(
               operation.requestText ?? operation.message,
               operation.key,
@@ -802,7 +816,7 @@ export function CommerceDemo({
               signal,
               storefront,
               state.sessionId,
-              ...(operation.cartVariants ? ([operation.cartVariants] as const) : []),
+              ...salesOptions,
             );
             if (signal.aborted) throw new DOMException("Stopped waiting", "AbortError");
             if (result.commerce.action === "basket") void loadBasket();
@@ -1118,12 +1132,21 @@ export function CommerceDemo({
     const shortlistCart =
       lastBatch?.commerce?.sales_shortlist &&
       /\b(?:add|put|place)\s+(?:them|both|all|these|those)\b/.test(normalizedMessage);
-    const shortlistComparison =
-      lastBatch?.commerce?.sales_shortlist &&
-      /\bcompare\b.*\b(?:and|then)\s+(?:add|put)\b/.test(normalizedMessage);
+    const compareAndAct = /\bcompare\b.*(?:\band|\bthen)\s+(?:add|put|save|wishlist)\b/s.test(
+      normalizedMessage,
+    );
+    const saveComparison =
+      latestAssistant?.commerce?.sales_comparison_selection &&
+      /^(?:(?:please|can you|could you|would you)\s+)*(?:save|wishlist)\b/.test(
+        normalizedMessage.trim(),
+      );
     const salesAction =
       salesShortlists &&
-      (/\bshortlist\b/.test(normalizedMessage) || shortlistCart || shortlistComparison);
+      (/\bshortlist\b/.test(normalizedMessage) ||
+        shortlistCart ||
+        compareAndAct ||
+        saveComparison ||
+        priceBasedCartRemoval(message));
     if (persistentShop && !salesAction) {
       const batches = state.messages.flatMap((message) =>
         typeof message.id === "number" &&
@@ -1164,7 +1187,14 @@ export function CommerceDemo({
       setCatalogView(false);
       setResultSort("relevance");
     }
-    void send(message, undefined, fromSearch ? undefined : question);
+    const sortedSalesResult =
+      salesShortlists &&
+      !fromSearch &&
+      /\bcompare\b/.test(normalizedMessage) &&
+      isSalesResultSort(resultSort)
+        ? resultSort
+        : undefined;
+    void send(message, undefined, fromSearch ? undefined : question, undefined, sortedSalesResult);
   }
 
   function handleConversationEscape(event: KeyboardEvent) {

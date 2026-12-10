@@ -41,6 +41,12 @@ export type Product = {
 };
 export type ProductSort = "relevance" | "price-asc" | "price-desc";
 
+export type SalesResultSort = Exclude<ProductSort, "relevance">;
+
+export function isSalesResultSort(value: unknown): value is SalesResultSort {
+  return value === "price-asc" || value === "price-desc";
+}
+
 export function orderProducts(products: Product[], sort: ProductSort) {
   if (sort === "relevance") return products;
   const amount = (product: Product) =>
@@ -130,6 +136,7 @@ export type Commerce = {
     evidence?: { text?: string };
   };
   sales_shortlist?: boolean;
+  sales_comparison_selection?: boolean;
   sales_variants?: { product: Product; units: number }[];
   basket_source?: "cart" | "wishlist";
   basket_target?: { product_id: string; sku: string } | null;

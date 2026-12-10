@@ -16,7 +16,7 @@ import { COLLECTION_PAGE_SIZE, COLLECTIONS, PRICE_PRESETS } from "@/features/com
 import type { Product } from "@/features/commerce/model";
 import { takeStorefrontRequest } from "@/features/commerce/storefront-startup";
 import { ProductCard } from "./ProductCard";
-import { Comparison } from "./ProductComparison";
+import { ProductDialog } from "./ProductDialog";
 import { PortalDialog } from "./PortalDialog";
 import { useShop } from "./ShopContext";
 
@@ -451,37 +451,21 @@ export function CatalogBrowse({
         </div>
       )}
       {(detail || comparing) && (
-        <PortalDialog busy={false} onClose={close}>
-          <div className="store-modal">
-            <div className="store-modal-header">
-              <h2 id="portal-dialog-title">{comparing ? "Compare your finds" : "A closer look"}</h2>
-              <button aria-label="Close product details" onClick={close}>
-                <X size={16} aria-hidden="true" />
-              </button>
-            </div>
-            {detail ? (
-              <>
-                <ProductCard product={detail} details />
-                <button
-                  className="store-primary"
-                  disabled={disabled}
-                  onClick={() => {
-                    close();
-                    onSearch(`Find products similar to ${detail.title.slice(0, 500)}`);
-                  }}
-                >
-                  Find similar with the assistant
-                </button>
-              </>
-            ) : (
-              <Comparison
-                products={products.filter((p) => chosen.includes(p.product_id))}
-                sample={false}
-                disabled={false}
-              />
-            )}
-          </div>
-        </PortalDialog>
+        <ProductDialog
+          preview={{
+            products: detail
+              ? [detail]
+              : products.filter((product) => chosen.includes(product.product_id)),
+            pool: products,
+          }}
+          disabled={disabled}
+          onClose={close}
+          similarLabel="Find similar with the assistant"
+          onSimilar={(product) => {
+            close();
+            onSearch(`Find products similar to ${product.title.slice(0, 500)}`);
+          }}
+        />
       )}
     </div>
   );

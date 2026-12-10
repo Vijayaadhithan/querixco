@@ -69,24 +69,15 @@ afterEach(async () => {
   vi.resetAllMocks();
   vi.unstubAllGlobals();
 });
-it("keeps products in each chat turn and scopes actions to the latest response", async () => {
-  const commerce = {
-    action: "recommend",
-    products: SAMPLE_PRODUCTS.slice(0, 4),
-    preferences: { active_task_id: 1, tasks: [{ id: 1, query: "moisturizer", filters: {} }] },
-  };
+it("compares selected products in place and changes either column without sending a message", async () => {
+  const products = SAMPLE_PRODUCTS.slice(0, 4);
   vi.mocked(client.sendLive).mockResolvedValueOnce({
     message_id: 2,
-    reply: "For your request: moisturizer.\n1. First option",
-    commerce,
-  });
-  vi.mocked(client.sendLive).mockResolvedValueOnce({
-    message_id: 4,
-    reply: "Compare these listings.",
+    reply: "For your request: moisturizer.",
     commerce: {
-      ...commerce,
-      products: [commerce.products[1], commerce.products[3]],
-      action: "compare",
+      action: "recommend",
+      products,
+      preferences: { active_task_id: 1, tasks: [{ id: 1, query: "moisturizer", filters: {} }] },
     },
   });
   await act(async () => root.render(<CommerceDemo />));
@@ -94,30 +85,34 @@ it("keeps products in each chat turn and scopes actions to the latest response",
     button.textContent?.includes("A little care for dry skin"),
   )!;
   await act(async () => starter.click());
-  expect(element.querySelectorAll(".chat-turn.assistant .commerce-product")).toHaveLength(4);
-  expect(element.querySelector(".commerce-results")).toBeNull();
   const options = element.querySelectorAll<HTMLInputElement>(".product-compare-choice input");
   await act(async () => options[1].click());
   await act(async () => options[3].click());
-  await act(async () => button("Compare selected products").click());
-  expect(element.querySelectorAll(".chat-user-bubble")[1].textContent).toBe(
-    `Compare ${commerce.products[1].title} and ${commerce.products[3].title}.`,
+  const compare = button("Compare selected products");
+  await act(async () => {
+    compare.focus();
+    compare.click();
+  });
+  const dialog = element.querySelector("dialog[open]")!;
+  expect(dialog.querySelector(".commerce-comparison")?.textContent).toContain(products[1].title);
+  expect(dialog.querySelector(".commerce-comparison")?.textContent).toContain(products[3].title);
+  await act(async () =>
+    dialog
+      .querySelector<HTMLButtonElement>(`[aria-label="Next product from ${products[1].title}"]`)!
+      .click(),
   );
-  expect(button("Choose different products")).toBeTruthy();
-  expect(element.querySelectorAll(".chat-turn.assistant")).toHaveLength(2);
+  expect(dialog.textContent).toContain(products[2].title);
+  expect(dialog.textContent).toContain(products[3].title);
+  await act(async () =>
+    dialog.querySelector<HTMLButtonElement>(`[aria-label="View ${products[2].title}"]`)!.click(),
+  );
+  expect(dialog.querySelector(".commerce-product")?.textContent).toContain(products[2].title);
+  await act(async () => button("Back to comparison").click());
+  expect(dialog.querySelector(".commerce-comparison")).toBeTruthy();
+  await act(async () => dialog.dispatchEvent(new Event("cancel", { cancelable: true })));
+  expect(element.querySelector("dialog[open]")).toBeNull();
+  expect(client.sendLive).toHaveBeenCalledTimes(1);
   expect(element.querySelectorAll(".chat-turn.assistant .commerce-product")).toHaveLength(4);
-  expect(element.querySelectorAll(".commerce-comparison")).toHaveLength(1);
-  expect(
-    element.querySelector(".chat-turn.assistant")?.querySelector(".chat-suggestions"),
-  ).toBeNull();
-  expect(client.sendLive).toHaveBeenLastCalledWith(
-    `Compare option 2 and option 4 in task 1 (referring to ${commerce.products[1].product_id} and ${commerce.products[3].product_id} in task 1)`,
-    expect.any(String),
-    expect.any(Function),
-    expect.any(AbortSignal),
-    undefined,
-    "test-session",
-  );
 });
 
 it("keeps scoped routes live and sends every request with the selected section", async () => {
@@ -851,11 +846,6 @@ it("shows every card and sends the chosen batch size and a similar-item follow-u
   vi.mocked(client.sendLive)
     .mockResolvedValueOnce({ message_id: 4, reply: "More jackets", commerce: next })
     .mockResolvedValueOnce({
-      message_id: 6,
-      reply: "Listing details",
-      commerce: { ...next, action: "details", products: [products[6]] },
-    })
-    .mockResolvedValueOnce({
       message_id: 8,
       reply: "Similar jackets",
       commerce: { ...next, products: products.slice(13) },
@@ -882,14 +872,24 @@ it("shows every card and sends the chosen batch size and a similar-item follow-u
   expect(element.querySelector(".chat-user-bubble")?.textContent).toBe(
     "Show me 20 more options for jackets.",
   );
-  await act(async () => button("View Jacket 7").click());
-  expect(vi.mocked(client.sendLive).mock.calls[1][0]).toBe(
-    "Details about amazon:B000000007 in task 7",
+  await act(async () =>
+    latest.querySelector<HTMLButtonElement>('[aria-label="View Jacket 7"]')!.click(),
   );
-  await act(async () => button("Find products similar to Jacket 7").click());
-  expect(vi.mocked(client.sendLive).mock.calls[2][0]).toBe("More like amazon:B000000007 in task 7");
+  const dialog = element.querySelector("dialog[open]")!;
+  expect(dialog.querySelector(".commerce-product")?.textContent).toContain("Jacket 7");
+  await act(async () =>
+    dialog.querySelector<HTMLButtonElement>('[aria-label="Next product from Jacket 7"]')!.click(),
+  );
+  expect(dialog.querySelector(".commerce-product")?.textContent).toContain("Jacket 8");
+  expect(client.sendLive).toHaveBeenCalledTimes(1);
+  await act(async () =>
+    dialog
+      .querySelector<HTMLButtonElement>('[aria-label="Find products similar to Jacket 8"]')!
+      .click(),
+  );
+  expect(vi.mocked(client.sendLive).mock.calls[1][0]).toBe("More like amazon:B000000008 in task 7");
   expect([...element.querySelectorAll(".chat-user-bubble")].at(-1)?.textContent).toBe(
-    "Show me options like Jacket 7.",
+    "Show me options like Jacket 8.",
   );
 });
 it("recovers the original key before draining queued edits after a reload", async () => {
@@ -1067,14 +1067,16 @@ it("preserves earlier cards and details when a refined search has no matches", a
   await act(async () => root.render(<CommerceDemo storefront="footwear" />));
   await submitText("Running shoes");
   await submitText("Details about the first");
-  expect(
-    element.querySelector(".store-turn:last-child .chat-product-grid.is-detail"),
-  ).not.toBeNull();
+  await act(async () => button("View listing details").click());
+  expect(element.querySelector("dialog[open] .commerce-product")).not.toBeNull();
+  await act(async () =>
+    element.querySelector<HTMLButtonElement>('[aria-label="Close product details"]')!.click(),
+  );
   await submitText("Under $1 instead");
   const turns = element.querySelectorAll(".store-timeline > .store-turn");
   expect(turns).toHaveLength(3);
   expect(turns[0].querySelectorAll(".commerce-product")).toHaveLength(1);
-  expect(turns[1].querySelector(".chat-product-grid.is-detail")).not.toBeNull();
+  expect(turns[1].textContent).toContain("View listing details");
   expect(turns[2].querySelectorAll(".commerce-product")).toHaveLength(0);
   expect(turns[2].textContent).toContain("No listings match that budget");
 });
