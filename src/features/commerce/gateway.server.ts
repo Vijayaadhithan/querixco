@@ -4,7 +4,7 @@ export type CommerceEnv = {
   COMMERCE_API_TOKEN?: string;
   COMMERCE_SESSION_SECRET?: string;
 };
-import type { Product } from "./model";
+import { isCartVariantSelection, type CartVariantSelection, type Product } from "./model";
 import { cartRemovalCommand } from "./shop-conversation";
 import { isStorefront, type StorefrontID } from "./storefronts";
 import {
@@ -146,7 +146,9 @@ async function safeResponse(response: Response) {
     retry && /^\d+$/.test(retry) ? { "retry-after": retry } : undefined,
   );
 }
-async function messageBody(request: Request): Promise<{ message: string } | null> {
+async function messageBody(
+  request: Request,
+): Promise<{ message: string; cart_variants?: CartVariantSelection } | null> {
   if (!request.headers.get("content-type")?.startsWith("application/json")) return null;
   const reader = request.body?.getReader();
   if (!reader) return null;
@@ -170,11 +172,17 @@ async function messageBody(request: Request): Promise<{ message: string } | null
       offset += chunk.length;
     }
     const body = JSON.parse(new TextDecoder().decode(buffer));
-    return typeof body.message === "string" &&
-      body.message.trim() &&
-      encoder.encode(body.message).length <= 4000
-      ? { message: body.message }
-      : null;
+    if (
+      typeof body.message !== "string" ||
+      !body.message.trim() ||
+      encoder.encode(body.message).length > 4000 ||
+      (body.cart_variants !== undefined && !isCartVariantSelection(body.cart_variants))
+    )
+      return null;
+    return {
+      message: body.message,
+      ...(body.cart_variants ? { cart_variants: body.cart_variants } : {}),
+    };
   } catch {
     return null;
   }
@@ -252,7 +260,7 @@ export async function handleCommerceRequest(request: Request, env: CommerceEnv):
     }
     const identity = await portalUpstream(env, token, "/portal/me");
     if (!identity.ok) return await portalResponse(identity);
-    const { user } = await identity.json();
+    const { user, sales_shortlists } = await identity.json();
     if (user.must_change_password)
       return json({ error: "Change your temporary password before continuing" }, 403);
     if (!storefront || !user.storefronts.includes(storefront))
@@ -268,9 +276,17 @@ export async function handleCommerceRequest(request: Request, env: CommerceEnv):
           expires: Date.now() + AGE * 1000,
           ...(storefront ? { storefront } : {}),
         };
-      return json({ available: true, active: Boolean(session.cid) }, 200, {
-        "set-cookie": cookie(request, await seal(session, env.COMMERCE_SESSION_SECRET!)),
-      });
+      return json(
+        {
+          available: true,
+          active: Boolean(session.cid),
+          ...(sales_shortlists === true ? { sales_shortlists: true } : {}),
+        },
+        200,
+        {
+          "set-cookie": cookie(request, await seal(session, env.COMMERCE_SESSION_SECRET!)),
+        },
+      );
     }
     if (!session)
       return json({ error: "Your demo session expired. Reconnect to start a new one." }, 401);

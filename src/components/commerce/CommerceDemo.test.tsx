@@ -1745,3 +1745,60 @@ it("keeps shortlist choices after a results update and allows removal", async ()
   expect(element.querySelector("dialog")?.textContent).toContain("No saved products yet");
   expect(element.querySelector("dialog .commerce-product")).toBeNull();
 });
+
+it("sends shortlist cart requests and selected variants through the conversation", async () => {
+  const products = SAMPLE_PRODUCTS.slice(0, 3);
+  const product = products[1];
+  const sku = "DEMO-B000000001-0000000000000001";
+  const withVariant = {
+    ...product,
+    demo_inventory: {
+      source: "simulated_demo" as const,
+      version: 1,
+      status: "in_stock" as const,
+      quantity: 2,
+      variants: [{ sku, options: { size: "M" }, quantity: 2, status: "in_stock" as const }],
+    },
+  };
+  const preferences = { tasks: [{ id: 1, query: "shampoo and moisturizer", filters: {} }] };
+  vi.mocked(client.liveStatus).mockResolvedValue({ available: true, sales_shortlists: true });
+  vi.mocked(client.sendLive)
+    .mockResolvedValueOnce({
+      message_id: 2,
+      reply: "I shortlisted three options.",
+      commerce: { action: "multi", products, preferences, sales_shortlist: true },
+    })
+    .mockResolvedValueOnce({
+      message_id: 4,
+      reply: "Choose the available variants and I’ll add these items.",
+      commerce: {
+        action: "clarify",
+        products: [],
+        preferences,
+        sales_variants: [{ product: withVariant, units: 1 }],
+      },
+    })
+    .mockResolvedValueOnce({
+      message_id: 6,
+      reply: "Added the three products to your cart.",
+      commerce: { action: "basket", products: [], preferences, basket_source: "cart" },
+    });
+
+  await renderPortal(false);
+  await submitText("Show me one shampoo and two moisturizers");
+  await submitText("Add all three from my shortlist");
+  expect(client.sendLive).toHaveBeenCalledTimes(2);
+  const picker = element.querySelector<HTMLSelectElement>("dialog .store-basket-select select")!;
+  expect(picker).not.toBeNull();
+  await act(async () => {
+    picker.value = sku;
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await act(async () => button("Add selected items").click());
+  expect(vi.mocked(client.sendLive).mock.calls.at(-1)?.[6]).toEqual({
+    turn_id: 4,
+    choices: { [product.product_id]: sku },
+  });
+  expect(element.textContent).toContain("Added the three products to your cart.");
+  expect(element.querySelector("dialog .store-basket-select")).toBeNull();
+});

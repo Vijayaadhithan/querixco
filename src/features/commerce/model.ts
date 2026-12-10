@@ -82,6 +82,33 @@ export type Group = {
   products: Product[];
   search?: SearchPage | null;
 };
+export type CartVariantSelection = { turn_id: number; choices: Record<string, string> };
+
+export function isCartVariantSelection(value: unknown): value is CartVariantSelection {
+  if (!value || typeof value !== "object" || !("turn_id" in value) || !("choices" in value))
+    return false;
+  if (
+    typeof value.turn_id !== "number" ||
+    !Number.isSafeInteger(value.turn_id) ||
+    value.turn_id < 1 ||
+    !value.choices ||
+    typeof value.choices !== "object" ||
+    Array.isArray(value.choices)
+  )
+    return false;
+  const choices = Object.entries(value.choices);
+  return (
+    choices.length >= 1 &&
+    choices.length <= 20 &&
+    choices.every(
+      ([id, sku]) =>
+        /^amazon:[A-Z0-9]{10}$/.test(id) &&
+        typeof sku === "string" &&
+        /^DEMO-[A-Z0-9]{10}-[A-F0-9]{16}$/.test(sku),
+    )
+  );
+}
+
 export type Commerce = {
   action: string;
   handoff?: {
@@ -102,6 +129,8 @@ export type Commerce = {
     method?: string;
     evidence?: { text?: string };
   };
+  sales_shortlist?: boolean;
+  sales_variants?: { product: Product; units: number }[];
   basket_source?: "cart" | "wishlist";
   basket_target?: { product_id: string; sku: string } | null;
   basket_comparison?: Product[];

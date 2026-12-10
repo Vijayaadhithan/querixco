@@ -79,12 +79,21 @@ import {
   interpretShopTurn,
   type ShopTurn,
 } from "@/features/commerce/shop-conversation";
-import type { Product } from "@/features/commerce/model";
+import {
+  isCartVariantSelection,
+  type CartVariantSelection,
+  type Product,
+} from "@/features/commerce/model";
 import { STOREFRONTS, type StorefrontID } from "@/features/commerce/storefronts";
 
 type Mode = "sample" | "live";
 type ProductQuestion = { product: Product; taskId: number };
-type Operation = { key: string; message: string; requestText?: string };
+type Operation = {
+  key: string;
+  message: string;
+  requestText?: string;
+  cartVariants?: CartVariantSelection;
+};
 type Pending = Operation & { sessionId?: string; following?: Operation[] };
 type ShoppingTurn = {
   id: Message["id"];
@@ -106,6 +115,7 @@ function restorePending(sessionId?: string, storageKey = PENDING_KEY): Pending |
       typeof value.key === "string" &&
       typeof value.message === "string" &&
       (value.requestText === undefined || typeof value.requestText === "string") &&
+      (value.cartVariants === undefined || isCartVariantSelection(value.cartVariants)) &&
       (value.following === undefined ||
         (Array.isArray(value.following) &&
           value.following.every(
@@ -175,6 +185,8 @@ export function CommerceDemo({
   const [mode, setMode] = useState<Mode>("live");
   const persistentShop = Boolean(section && portalUser && mode === "live");
   const [shopPrompt, setShopPrompt] = useState("");
+  const [salesShortlists, setSalesShortlists] = useState(false);
+  const [dismissedSalesPicker, setDismissedSalesPicker] = useState<number | null>(null);
   const shopTurnRetry = useRef<{ signature: string; operationId: string } | null>(null);
   const [chatVariantPick, setChatVariantPick] = useState<{
     message: string;
@@ -188,6 +200,7 @@ export function CommerceDemo({
   const variantRequest = useRef(false);
   const [state, setState] = useState<Conversation>(EMPTY_CONVERSATION);
   const basket = useShopBasket(persistentShop ? portalUser?.id : undefined, state.conversationId);
+  const loadBasket = basket.load;
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(true);
   const [catalog, setCatalog] = useState<CatalogSummary | null>(null);
@@ -234,6 +247,15 @@ export function CommerceDemo({
   const historyReading = useRef(false);
   const resultPositions = useRef(new Map<string, number>());
   const newestFirst = [...state.messages].reverse();
+  const latestAssistant = newestFirst.find(
+    (message) => message.role === "assistant" && !message.superseded,
+  );
+  const salesPicker =
+    typeof latestAssistant?.id === "number" &&
+    latestAssistant.id !== dismissedSalesPicker &&
+    latestAssistant.commerce?.sales_variants?.length
+      ? { id: latestAssistant.id, variants: latestAssistant.commerce.sales_variants }
+      : null;
   const lastResponse = newestFirst.find(
     (message) => message.commerce && message.commerce.action !== "basket",
   );
@@ -468,6 +490,7 @@ export function CommerceDemo({
         const status = await liveStatus(storefront);
         if (disposed) return;
         setAvailable(status.available);
+        setSalesShortlists(status.sales_shortlists === true);
         if (storefront) {
           if (window.location.hash === "#assistant") {
             setCatalogView(false);
@@ -644,7 +667,12 @@ export function CommerceDemo({
     }
   }
   const send = useCallback(
-    async (text: string, retry?: Pending, subject?: ProductQuestion | null) => {
+    async (
+      text: string,
+      retry?: Pending,
+      subject?: ProductQuestion | null,
+      cartVariants?: CartVariantSelection,
+    ) => {
       const attachedRequest = subject
         ? `${text} (referring to ${subject.product.product_id} in task ${subject.taskId})`
         : undefined;
@@ -659,7 +687,14 @@ export function CommerceDemo({
       }
       if (lock.current) {
         const active = inFlight.current;
-        if (retry || !active || !controller.current || controller.current.signal.aborted) return;
+        if (
+          retry ||
+          cartVariants ||
+          !active ||
+          !controller.current ||
+          controller.current.signal.aborted
+        )
+          return;
         const visible = streamCommerce?.products.length
           ? streamCommerce
           : (queuedReference.current ?? lastProductResponse?.commerce);
@@ -707,6 +742,7 @@ export function CommerceDemo({
       let operation: Pending = retry ?? {
         message: subject ? `About ${subject.product.title}: ${text}` : text,
         ...(attachedRequest ? { requestText: attachedRequest } : {}),
+        ...(cartVariants ? { cartVariants } : {}),
         key: crypto.randomUUID(),
         sessionId: state.sessionId,
       };
@@ -766,8 +802,10 @@ export function CommerceDemo({
               signal,
               storefront,
               state.sessionId,
+              ...(operation.cartVariants ? ([operation.cartVariants] as const) : []),
             );
             if (signal.aborted) throw new DOMException("Stopped waiting", "AbortError");
+            if (result.commerce.action === "basket") void loadBasket();
             const completed = operation;
             const [next, ...remaining] = inFlight.current?.following ?? [];
             setState((current) =>
@@ -865,6 +903,7 @@ export function CommerceDemo({
       setStorageNote,
       setRetryAt,
       setCatalogView,
+      loadBasket,
     ],
   );
   const acceptingFollowups = busy && Boolean(pending);
@@ -1075,7 +1114,17 @@ export function CommerceDemo({
   function submitMessage(message = draft, fromSearch = false) {
     if (composerDisabled || !message.trim()) return;
     setShopPrompt("");
-    if (persistentShop) {
+    const normalizedMessage = message.toLowerCase();
+    const shortlistCart =
+      lastBatch?.commerce?.sales_shortlist &&
+      /\b(?:add|put|place)\s+(?:them|both|all|these|those)\b/.test(normalizedMessage);
+    const shortlistComparison =
+      lastBatch?.commerce?.sales_shortlist &&
+      /\bcompare\b.*\b(?:and|then)\s+(?:add|put)\b/.test(normalizedMessage);
+    const salesAction =
+      salesShortlists &&
+      (/\bshortlist\b/.test(normalizedMessage) || shortlistCart || shortlistComparison);
+    if (persistentShop && !salesAction) {
       const batches = state.messages.flatMap((message) =>
         typeof message.id === "number" &&
         message.commerce &&
@@ -1094,7 +1143,7 @@ export function CommerceDemo({
         message,
         batches,
         basket.data,
-        newestFirst.find((message) => message.role === "assistant" && !message.superseded),
+        latestAssistant,
         fromSearch ? undefined : question?.product.product_id,
         storefront,
       );
@@ -1300,6 +1349,21 @@ export function CommerceDemo({
             error={emptyCart.message ? shopPrompt : basket.error}
             onClose={() => setEmptyCart(null)}
             onConfirm={() => void confirmEmptyCart()}
+          />
+        )}
+        {salesPicker && (
+          <ChatVariantDialog
+            key={salesPicker.id}
+            variants={salesPicker.variants}
+            busy={busy}
+            error={error}
+            onClose={() => setDismissedSalesPicker(salesPicker.id)}
+            onApply={(choices) => {
+              void send("Use these variants for my cart", undefined, undefined, {
+                turn_id: salesPicker.id,
+                choices,
+              });
+            }}
           />
         )}
         {chatVariantPick && (

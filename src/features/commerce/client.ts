@@ -1,3 +1,4 @@
+import type { CartVariantSelection } from "./model";
 import { commerceURL, type StorefrontID } from "./storefronts";
 import {
   EMPTY_CONVERSATION,
@@ -45,7 +46,11 @@ async function request<T>(
   return data as T;
 }
 export const liveStatus = (storefront?: StorefrontID) =>
-  request<{ available: boolean; active?: boolean }>("status", {}, storefront);
+  request<{ available: boolean; active?: boolean; sales_shortlists?: boolean }>(
+    "status",
+    {},
+    storefront,
+  );
 export const loadCatalog = async (storefront?: StorefrontID) => {
   const summary = await request<CatalogSummary>("catalog", {}, storefront);
   if (!storefront) return summary;
@@ -118,6 +123,7 @@ export async function sendLive(
   signal?: AbortSignal,
   storefront?: StorefrontID,
   sessionId?: string,
+  cartVariants?: CartVariantSelection,
 ): Promise<LiveReply> {
   const started = performance.now();
   let firstUseful = false;
@@ -151,7 +157,7 @@ export async function sendLive(
       "idempotency-key": key,
       ...(sessionId ? { "x-commerce-session": sessionId } : {}),
     },
-    body: JSON.stringify({ message }),
+    body: JSON.stringify({ message, ...(cartVariants ? { cart_variants: cartVariants } : {}) }),
   });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
