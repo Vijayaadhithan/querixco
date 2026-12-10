@@ -200,12 +200,22 @@ function StorefrontReply({
       : commerce?.action === "answer"
         ? "See the listing evidence for these options."
         : "";
-  const summary =
+  const selectedHighlight =
+    commerce?.answer_generation?.method === "selected_listing_highlight"
+      ? commerce.answer_generation.evidence?.text
+      : undefined;
+  const highlight = selectedHighlight && text.includes(selectedHighlight) ? selectedHighlight : "";
+  const summaryText = highlight ? text.replace(highlight, "") : text;
+  const opening =
     standard ||
     (commerce?.action === "multi" && groups.length > 1
       ? groupedReply(groups, commerce)
-      : shortReply(text, commerce?.action === "recommend" && groups[0]?.products.length ? 1 : 2)) ||
+      : shortReply(
+          summaryText,
+          commerce?.action === "recommend" && groups[0]?.products.length ? 1 : 2,
+        )) ||
     fallback;
+  const summary = [opening, highlight].filter(Boolean).join(" ");
   const details = !standard && text && summary.replace(/\s+/g, " ") !== text.replace(/\s+/g, " ");
   return (
     <div className="chat-response-content">

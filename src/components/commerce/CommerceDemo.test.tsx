@@ -1572,6 +1572,32 @@ it("shows a short product answer and keeps the full explanation in a disclosure"
   expect(details.querySelector("p")?.textContent).toBe(content);
 });
 
+it("shows the selected listing quote in the short recommendation with its caveat", async () => {
+  const match = shoeReply(2, "49.99");
+  const highlight = "Option 2's listing says: “Water-resistant upper. Not waterproof.”";
+  const caveat = "These are partial matches; not every listing confirms all your preferences.";
+  const reply = `Here are your options. ${highlight} ${caveat}`;
+  vi.mocked(client.sendLive).mockResolvedValueOnce({
+    ...match,
+    reply,
+    commerce: {
+      ...match.commerce,
+      reply,
+      answer_generation: {
+        method: "selected_listing_highlight",
+        evidence: { text: highlight },
+      },
+    },
+  });
+  await renderPortal(false);
+  await submitText("Running shoes");
+  const short = element.querySelector(
+    ".store-turn:last-child .store-result-reply .chat-response-content > p",
+  )?.textContent;
+  expect(short).toContain(caveat);
+  expect(short?.split(highlight)).toHaveLength(2);
+});
+
 it("loads products while the assistant is still restoring chat history", async () => {
   const history = deferred<Conversation>();
   vi.mocked(client.connectLive).mockReturnValueOnce(history.promise);

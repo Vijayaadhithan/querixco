@@ -98,6 +98,10 @@ export type Commerce = {
   groups?: Group[];
   search?: SearchPage | null;
   state_version?: number;
+  answer_generation?: {
+    method?: string;
+    evidence?: { text?: string };
+  };
   basket_source?: "cart" | "wishlist";
   basket_target?: { product_id: string; sku: string } | null;
   basket_comparison?: Product[];
