@@ -119,6 +119,27 @@ export async function sendLive(
   storefront?: StorefrontID,
   sessionId?: string,
 ): Promise<LiveReply> {
+  const started = performance.now();
+  let firstUseful = false;
+  let firstProduct = false;
+  const observeContent = (reply?: string, commerce?: Commerce) => {
+    const hasProducts = Boolean(
+      commerce?.products?.length || commerce?.groups?.some((group) => group.products.length),
+    );
+    if (!firstUseful && (hasProducts || reply?.trim())) {
+      firstUseful = true;
+      performance.measure("commerce.first_useful", { start: started });
+    }
+    if (!firstProduct && hasProducts) {
+      firstProduct = true;
+      performance.measure("commerce.first_product", { start: started });
+    }
+  };
+  const complete = (reply: LiveReply) => {
+    observeContent(reply.reply, reply.commerce);
+    performance.measure("commerce.complete", { start: started });
+    return reply;
+  };
   const response = await fetch(commerceURL("messages", storefront), {
     method: "POST",
     credentials: "same-origin",
@@ -141,7 +162,9 @@ export async function sendLive(
     );
   }
   // Compatibility with a backend that has not yet been restarted after upgrading.
-  if (!response.headers.get("content-type")?.includes("text/event-stream")) return response.json();
+  if (!response.headers.get("content-type")?.includes("text/event-stream")) {
+    return complete(await response.json());
+  }
   if (!response.body) throw new CommerceError("The response stream was interrupted.", 503, 0);
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -166,9 +189,11 @@ export async function sendLive(
           .join("\n");
         if (!raw) continue;
         const data = JSON.parse(raw);
-        if (name === "done") return data as LiveReply;
+        if (name === "done") return complete(data as LiveReply);
         if (name === "error")
           throw new CommerceError(data.error, data.status, data.retry_after ?? 0);
+        if (name === "delta") observeContent(data.text);
+        if (name === "commerce") observeContent(undefined, data);
         if (name === "status" || name === "delta") onEvent({ type: name, text: data.text });
         if (name === "commerce") onEvent({ type: "commerce", commerce: data });
       }

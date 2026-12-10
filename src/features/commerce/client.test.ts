@@ -14,7 +14,12 @@ function stream(source: string, size = 7) {
     { headers: { "content-type": "text/event-stream" } },
   );
 }
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  for (const name of ["commerce.first_useful", "commerce.first_product", "commerce.complete"]) {
+    performance.clearMeasures(name);
+  }
+});
 describe("live chat stream", () => {
   it("parses fragmented UTF-8, progress, products and the committed response", async () => {
     const commerce = { action: "recommend", products: [], preferences: { tasks: [] } };
@@ -45,12 +50,50 @@ describe("live chat stream", () => {
     expect(fetchMock.mock.calls[0][1].headers["idempotency-key"]).toBe("same-key");
     expect(fetchMock.mock.calls[0][1].headers.accept).toBe("text/event-stream");
   });
+  it("times useful results once, starting with the first provisional cards", async () => {
+    const commerce = { products: [], groups: [{ products: [{ product_id: "synthetic" }] }] };
+    const result = { reply: "Here are your options", message_id: 2, commerce };
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          stream(
+            [
+              'event: status\ndata: {"text":"Searching…"}\n\n',
+              'event: delta\ndata: {"text":"   "}\n\n',
+              `event: commerce\ndata: ${JSON.stringify(commerce)}\n\n`,
+              'event: delta\ndata: {"text":"Here are your options"}\n\n',
+              `event: done\ndata: ${JSON.stringify(result)}\n\n`,
+            ].join(""),
+          ),
+        ),
+    );
+    const measures = (name: string) => performance.getEntriesByName("commerce." + name, "measure");
+    await sendLive("shampoo", "same-key", (event) => {
+      if (event.type === "status" || (event.type === "delta" && !event.text.trim())) {
+        expect(measures("first_useful")).toHaveLength(0);
+      }
+      if (event.type === "commerce") {
+        expect(measures("first_useful")).toHaveLength(1);
+        expect(measures("first_product")).toHaveLength(1);
+        expect(measures("complete")).toHaveLength(0);
+      }
+    });
+    expect(measures("first_useful")).toHaveLength(1);
+    expect(measures("first_product")).toHaveLength(1);
+    expect(measures("complete")).toHaveLength(1);
+    expect(measures("complete")[0].duration).toBeGreaterThanOrEqual(
+      measures("first_product")[0].duration,
+    );
+  });
   it("requires a final committed response before declaring success", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(stream('event: delta\ndata: {"text":"partial"}\n\n')),
     );
     await expect(sendLive("shampoo", "same-key", vi.fn())).rejects.toMatchObject({ status: 503 });
+    expect(performance.getEntriesByName("commerce.complete")).toHaveLength(0);
   });
   it("preserves retry guidance from stream errors", async () => {
     vi.stubGlobal(
