@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { interpretShopTurn } from "./shop-conversation";
+import { cartCorrectionCommand, interpretShopTurn } from "./shop-conversation";
 import type { Basket } from "./shop-basket";
 import type { Commerce, Message, Product } from "./model";
 
@@ -111,6 +111,16 @@ it("recognizes explicit cart clearing commands", () => {
   expect(parse("Don't empty the cart")).toBeNull();
   expect(parse("How do I empty my cart?")).toBeNull();
   expect(parse("Remove all items from my wishlist")).toHaveProperty("clarify");
+});
+
+it("routes a single cart removal with a replacement search as one request", () => {
+  expect(cartCorrectionCommand("Actually, remove it and show me something lighter.")).toBe(true);
+  expect(cartCorrectionCommand("Remove item 2 from my cart and find a lighter option")).toBe(true);
+  expect(cartCorrectionCommand("Take that out of my cart and suggest a lightweight one")).toBe(
+    true,
+  );
+  expect(cartCorrectionCommand("Remove all items from my cart and find a lighter one")).toBe(false);
+  expect(cartCorrectionCommand("Should I remove it and find something lighter?")).toBe(false);
 });
 
 it("uses cart row numbers and exact variants for removal", () => {

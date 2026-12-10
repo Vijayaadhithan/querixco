@@ -11,7 +11,11 @@ import {
   type Product,
   type SalesResultSort,
 } from "./model";
-import { cartRemovalCommand, priceBasedCartRemoval } from "./shop-conversation";
+import {
+  cartCorrectionCommand,
+  cartRemovalCommand,
+  priceBasedCartRemoval,
+} from "./shop-conversation";
 import { isStorefront, type StorefrontID } from "./storefronts";
 import {
   handlePortalRequest,
@@ -463,7 +467,7 @@ export async function handleCommerceRequest(request: Request, env: CommerceEnv):
         return json({ error: "Please enter a message of at most 4,000 UTF-8 bytes." }, 422);
       // A tab running an older client can send a cart command to the search endpoint.
       const removal = cartRemovalCommand(body.message);
-      if (removal && !priceBasedCartRemoval(body.message))
+      if (removal && !priceBasedCartRemoval(body.message) && !cartCorrectionCommand(body.message))
         return json(
           {
             error:

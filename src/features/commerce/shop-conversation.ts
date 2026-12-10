@@ -161,6 +161,23 @@ export function priceBasedCartRemoval(message: string): boolean {
   ).test(text);
 }
 
+const cartCorrectionWording = new RegExp(
+  `^(?:actually,? +)?(?:remove|take(?: out)?|drop) (.+?)(?: (?:from|out of) ${cartName})?(?: out)?,? (?:and|then) (?:show|find|suggest|recommend|give)(?: me)? (?:(?:something|an option) lighter|(?:a )?(?:lighter|lightweight) (?:one|option|alternative|replacement))(?: in (?:colou?r|weight))?$`,
+);
+
+export function cartCorrectionCommand(message: string): boolean {
+  const text = shopMessage(message)
+    .replace(/^(?:(?:please|can you|could you|would you)[, ]+)+/, "")
+    .replace(/,? please$/, "")
+    .replace(/ \(referring to amazon:[a-z0-9]{10} in task [1-9][0-9]{0,2}\)$/, "")
+    .replace(/[.!?]+$/, "");
+  const target = cartCorrectionWording.exec(text)?.[1];
+  return Boolean(
+    target &&
+    !/^(?:all|every|everything|both|the whole cart)(?: (?:items|products|of them))?$/.test(target),
+  );
+}
+
 export function cartRemovalCommand(
   message: string,
 ): { type: "empty" } | { type: "remove"; reference?: string } | null {

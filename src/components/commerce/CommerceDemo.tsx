@@ -75,6 +75,7 @@ import {
   type VariantRequirement,
 } from "@/features/commerce/shop-basket";
 import {
+  cartCorrectionCommand,
   cartRemovalCommand,
   interpretShopTurn,
   priceBasedCartRemoval,
@@ -819,7 +820,8 @@ export function CommerceDemo({
               ...salesOptions,
             );
             if (signal.aborted) throw new DOMException("Stopped waiting", "AbortError");
-            if (result.commerce.action === "basket") void loadBasket();
+            if (result.commerce.action === "basket" || result.commerce.cart_updated)
+              void loadBasket();
             const completed = operation;
             const [next, ...remaining] = inFlight.current?.following ?? [];
             setState((current) =>
@@ -1140,12 +1142,24 @@ export function CommerceDemo({
       /^(?:(?:please|can you|could you|would you)\s+)*(?:save|wishlist)\b/.test(
         normalizedMessage.trim(),
       );
+    const cartCorrection =
+      salesShortlists &&
+      (cartCorrectionCommand(message) ||
+        (latestAssistant?.commerce?.sales_cart_correction &&
+          /^(?:the )?(?:(?:cart )?(?:item|number)\s*#?\s*)?[1-9][0-9]?[.!?]*$/.test(
+            normalizedMessage.trim(),
+          )));
+    if (cartCorrection && (busy || pending)) {
+      setShopPrompt("Wait for the current reply before changing your cart.");
+      return;
+    }
     const salesAction =
       salesShortlists &&
       (/\bshortlist\b/.test(normalizedMessage) ||
         shortlistCart ||
         compareAndAct ||
         saveComparison ||
+        cartCorrection ||
         priceBasedCartRemoval(message));
     if (persistentShop && !salesAction) {
       const batches = state.messages.flatMap((message) =>
@@ -1190,7 +1204,7 @@ export function CommerceDemo({
     const sortedSalesResult =
       salesShortlists &&
       !fromSearch &&
-      /\bcompare\b/.test(normalizedMessage) &&
+      /\b(?:compare|stock|sold out|available (?:size|colou?r|variant))\b/.test(normalizedMessage) &&
       isSalesResultSort(resultSort)
         ? resultSort
         : undefined;

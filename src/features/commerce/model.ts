@@ -136,6 +136,8 @@ export type Commerce = {
     evidence?: { text?: string };
   };
   sales_shortlist?: boolean;
+  sales_cart_correction?: { color: boolean };
+  cart_updated?: boolean;
   sales_comparison_selection?: boolean;
   sales_variants?: { product: Product; units: number }[];
   basket_source?: "cart" | "wishlist";

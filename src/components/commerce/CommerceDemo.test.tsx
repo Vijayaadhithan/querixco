@@ -1804,3 +1804,65 @@ it("sends shortlist cart requests and selected variants through the conversation
   expect(element.textContent).toContain("Added the three products to your cart.");
   expect(element.querySelector("dialog .store-basket-select")).toBeNull();
 });
+
+it("sends a cart correction, resolves the line in chat, and refreshes the cart with the results", async () => {
+  const [product, alternative] = SAMPLE_PRODUCTS;
+  const preferences = { tasks: [{ id: 1, query: "moisturizer", filters: {} }], active_task_id: 1 };
+  const line = {
+    product_id: product.product_id,
+    title: product.title,
+    sku: "DEMO-B000000001-0000000000000001",
+    storefront: "clothing",
+    product,
+    quantity: 1,
+    available_quantity: 2,
+    options: {},
+    unit_price: "20.00",
+    line_total: "20.00",
+  };
+  let cart = [line];
+  const shop = vi.fn(async (url: string) => {
+    if (url.endsWith("/shop"))
+      return Response.json({
+        cart,
+        cart_count: cart.length,
+        wishlist: [],
+        currency: "USD",
+        subtotal: cart.length ? "20.00" : "0.00",
+      });
+    return Response.json({ products: [product] });
+  });
+  vi.stubGlobal("fetch", shop);
+  vi.mocked(client.liveStatus).mockResolvedValue({ available: true, sales_shortlists: true });
+  vi.mocked(client.sendLive)
+    .mockResolvedValueOnce({
+      message_id: 2,
+      reply: "Which cart item should I remove? Reply with its number from your cart.",
+      commerce: {
+        action: "clarify",
+        products: [],
+        preferences,
+        sales_cart_correction: { color: false },
+      },
+    })
+    .mockImplementationOnce(async () => {
+      cart = [];
+      return {
+        message_id: 4,
+        reply: "Removed the moisturizer from your cart. I found a lightweight alternative.",
+        commerce: { action: "recommend", products: [alternative], preferences, cart_updated: true },
+      };
+    });
+  await renderPortal(false);
+  expect(button("Open cart, 1 items")).toBeTruthy();
+  await submitText("Remove it from my cart and show me something lighter");
+  expect(button("Open cart, 1 items")).toBeTruthy();
+  await submitText("Cart item 1");
+  expect(vi.mocked(client.sendLive).mock.calls.map(([message]) => message)).toEqual([
+    "Remove it from my cart and show me something lighter",
+    "Cart item 1",
+  ]);
+  expect(button("Open cart, 0 items")).toBeTruthy();
+  expect(element.querySelector(".shop-results")?.textContent).toContain(alternative.title);
+  expect(shop.mock.calls.some(([url]) => url.endsWith("/shop/chat"))).toBe(false);
+});

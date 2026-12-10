@@ -220,7 +220,9 @@ function StorefrontReply({
       ? groupedReply(groups, commerce)
       : shortReply(
           summaryText,
-          commerce?.action === "recommend" && groups[0]?.products.length ? 1 : 2,
+          commerce?.action === "recommend" && !commerce.cart_updated && groups[0]?.products.length
+            ? 1
+            : 2,
         )) ||
     fallback;
   const summary = [opening, highlight].filter(Boolean).join(" ");
