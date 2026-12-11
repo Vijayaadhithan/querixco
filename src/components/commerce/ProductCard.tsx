@@ -357,8 +357,7 @@ export function ProductCard({
             </p>
           ))}
         </div>
-        {details &&
-          product.rating?.average != null &&
+        {product.rating?.average != null &&
           product.rating.count != null &&
           product.rating.count > 0 && (
             <p className="product-rating">

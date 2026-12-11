@@ -135,6 +135,7 @@ export type Commerce = {
     method?: string;
     evidence?: { text?: string };
   };
+  batch_operation?: "sort_rating" | "cheapest";
   sales_shortlist?: boolean;
   sales_cart_correction?: { color: boolean };
   cart_updated?: boolean;

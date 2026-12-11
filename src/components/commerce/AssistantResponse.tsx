@@ -202,7 +202,9 @@ function StorefrontReply({
   const text = withoutInventoryNotice(content || groups[0]?.reply || "");
   const standard = commerce && storefrontRecommendation(content.trim(), groups, commerce);
   // A question or a required next step should remain readable in full.
-  if (commerce?.action === "clarify") return <p className="chat-prose">{text}</p>;
+  if (commerce?.action === "clarify" || commerce?.batch_operation) {
+    return <p className="chat-prose">{text}</p>;
+  }
   const fallback =
     commerce?.action === "details"
       ? `Listing details for ${groups[0]?.products[0]?.title ?? "this option"}.`

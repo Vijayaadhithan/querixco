@@ -1524,6 +1524,46 @@ it("automatically displays every retrieved card and offers catalog filter values
   expect(colorOptions()).toEqual(["", "Blue"]);
 });
 
+it("keeps the server rating order visible after a manual price sort", async () => {
+  const [expensive, topRated] = SAMPLE_PRODUCTS.slice(0, 2).map((product, index) => ({
+    ...product,
+    price: { amount: index ? "10.00" : "40.00", currency: "USD" },
+    rating: { average: index ? 4.9 : 3.8, count: index ? 129 : 17 },
+  }));
+  const preferences = {
+    active_task_id: 7,
+    tasks: [{ id: 7, query: "shirts", filters: {} }],
+  };
+  vi.mocked(client.sendLive)
+    .mockResolvedValueOnce({
+      message_id: 2,
+      reply: "Here are two shirts.",
+      commerce: { action: "recommend", products: [expensive, topRated], preferences },
+    })
+    .mockResolvedValueOnce({
+      message_id: 4,
+      reply: "Sorted by highest customer rating.",
+      commerce: {
+        action: "recommend",
+        batch_operation: "sort_rating",
+        products: [topRated, expensive],
+        preferences,
+      },
+    });
+  await renderPortal(false);
+  await submitText("Show me shirts");
+  const sort = element.querySelector<HTMLSelectElement>(".store-result-sort select")!;
+  await act(async () => {
+    sort.value = "price-desc";
+    sort.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await submitText("Sort them by highest customer rating.");
+  const cards = element.querySelectorAll(".store-turn:last-child .commerce-product");
+  expect(cards[0]?.querySelector("h3")?.textContent).toBe(topRated.title);
+  expect(cards[0]?.textContent).toContain("4.9 / 5 · 129 historical ratings");
+  expect(element.textContent).toContain("Sorted by highest customer rating.");
+});
+
 it("summarizes plain recommendations without dropping listing cautions or missing items", async () => {
   const products = SAMPLE_PRODUCTS.slice(0, 3);
   const preferences = {

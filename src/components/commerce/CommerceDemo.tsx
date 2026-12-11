@@ -856,6 +856,7 @@ export function CommerceDemo({
                   },
             );
             if (!next) {
+              if (result.commerce.batch_operation) setResultSort("relevance");
               if (storefront && !historyReading.current) {
                 pendingResultTurn.current = completed.key;
                 setActiveRequestId(completed.key);
@@ -1204,7 +1205,9 @@ export function CommerceDemo({
     const sortedSalesResult =
       salesShortlists &&
       !fromSearch &&
-      /\b(?:compare|stock|sold out|available (?:size|colou?r|variant))\b/.test(normalizedMessage) &&
+      /\b(?:compare|add|put|place|stock|sold out|available (?:size|colou?r|variant))\b/.test(
+        normalizedMessage,
+      ) &&
       isSalesResultSort(resultSort)
         ? resultSort
         : undefined;
