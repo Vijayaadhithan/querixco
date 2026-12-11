@@ -1,5 +1,5 @@
 import { ProductCard } from "./ProductCard";
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { comparisonChoice } from "@/features/commerce/comparison-selection";
 import {
   attributeText,
@@ -64,7 +64,7 @@ export function Comparison({
   }
   return (
     <div className="commerce-comparison" tabIndex={0} role="region" aria-label="Product comparison">
-      <table>
+      <table style={{ "--comparison-columns": products.length + 1 } as CSSProperties}>
         <caption>{priceSummary || "Compare listing details"}</caption>
         <thead>
           <tr>

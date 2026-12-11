@@ -1378,7 +1378,7 @@
     display: none;
   }
   .commerce-chat-page .commerce-comparison table {
-    min-width: 0;
+    min-width: calc(var(--comparison-columns) * 7rem);
     font-size: 13px;
     table-layout: fixed;
     width: 100%;
@@ -1390,7 +1390,7 @@
     overflow-wrap: anywhere;
   }
   .commerce-chat-page .commerce-comparison thead th:first-child {
-    width: 25%;
+    width: 7rem;
   }
   .commerce-comparison th span {
     display: -webkit-box;
