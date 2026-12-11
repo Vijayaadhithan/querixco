@@ -69,7 +69,7 @@ afterEach(async () => {
   vi.resetAllMocks();
   vi.unstubAllGlobals();
 });
-it("compares selected products in place and changes either column without sending a message", async () => {
+it("shares comparison marks with listing details and changes columns without sending a message", async () => {
   const products = SAMPLE_PRODUCTS.slice(0, 4);
   vi.mocked(client.sendLive).mockResolvedValueOnce({
     message_id: 2,
@@ -86,7 +86,15 @@ it("compares selected products in place and changes either column without sendin
   )!;
   await act(async () => starter.click());
   const options = element.querySelectorAll<HTMLInputElement>(".product-compare-choice input");
-  await act(async () => options[1].click());
+  await act(async () => button(`View ${products[1].title}`).click());
+  const details = element.querySelector("dialog[open]")!;
+  await act(async () =>
+    details
+      .querySelector<HTMLInputElement>(".store-detail-actions .product-compare-choice input")!
+      .click(),
+  );
+  await act(async () => details.dispatchEvent(new Event("cancel", { cancelable: true })));
+  expect(options[1].checked).toBe(true);
   await act(async () => options[3].click());
   const compare = button("Compare selected products");
   await act(async () => {
@@ -114,6 +122,30 @@ it("compares selected products in place and changes either column without sendin
   expect(client.sendLive).toHaveBeenCalledTimes(1);
   expect(element.querySelectorAll(".chat-turn.assistant .commerce-product")).toHaveLength(4);
 });
+
+it.each(["compare", "basket"] as const)(
+  "renders a %s reply as an inline comparison table",
+  async (action) => {
+    const products = SAMPLE_PRODUCTS.slice(0, 2);
+    vi.mocked(client.sendLive).mockResolvedValueOnce({
+      message_id: 2,
+      reply: "Here is the comparison.",
+      commerce: {
+        action,
+        products: action === "compare" ? products : [],
+        basket_comparison: action === "basket" ? products : undefined,
+        preferences: { active_task_id: 1, tasks: [{ id: 1, query: "moisturizer", filters: {} }] },
+      },
+    });
+    await act(async () => root.render(<CommerceDemo />));
+    await submitText("Compare these products");
+    const table = element.querySelector(".chat-turn.assistant .commerce-comparison table");
+    expect(table?.textContent).toContain(products[0].title);
+    expect(table?.textContent).toContain(products[1].title);
+    expect(element.textContent).not.toContain("Open comparison");
+    expect(element.querySelector("dialog[open]")).toBeNull();
+  },
+);
 
 it("keeps scoped routes live and sends every request with the selected section", async () => {
   sessionStorage.setItem("querix-commerce-mode-v1", "sample");

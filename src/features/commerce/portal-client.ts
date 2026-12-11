@@ -18,7 +18,12 @@ export class PortalError extends Error {
     super(message);
   }
 }
-export async function portalRequest<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+export async function portalRequest<T>(
+  path: string,
+  method = "GET",
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
   const url = `/api/commerce/${path}`;
   const prepared =
     method === "GET" && path === "auth/me" ? await takeStorefrontRequest(url) : undefined;
@@ -28,6 +33,7 @@ export async function portalRequest<T>(path: string, method = "GET", body?: unkn
       method,
       credentials: "same-origin",
       cache: "no-store",
+      signal,
       headers: { "content-type": "application/json" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     }));

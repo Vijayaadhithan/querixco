@@ -13,6 +13,7 @@ import {
 import { Brand } from "@/components/marketing/Brand";
 import { STOREFRONTS, type StorefrontID, commerceURL } from "@/features/commerce/storefronts";
 import { COLLECTION_PAGE_SIZE, COLLECTIONS, PRICE_PRESETS } from "@/features/commerce/collections";
+import { comparisonChoice } from "@/features/commerce/comparison-selection";
 import type { Product } from "@/features/commerce/model";
 import { takeStorefrontRequest } from "@/features/commerce/storefront-startup";
 import { ProductCard } from "./ProductCard";
@@ -387,16 +388,7 @@ export function CatalogBrowse({
                 opener.current = document.activeElement as HTMLElement;
                 setDetail(product);
               }}
-              comparison={{
-                selected: chosen.includes(product.product_id),
-                disabled: !chosen.includes(product.product_id) && chosen.length >= 2,
-                toggle: () =>
-                  setChosen((current) =>
-                    current.includes(product.product_id)
-                      ? current.filter((id) => id !== product.product_id)
-                      : [...current, product.product_id],
-                  ),
-              }}
+              comparison={comparisonChoice(product.product_id, chosen, setChosen)}
             />
           ))}
         </div>
@@ -459,6 +451,12 @@ export function CatalogBrowse({
             pool: products,
           }}
           disabled={disabled}
+          loadPhotos
+          comparisonFor={
+            products.length > 1
+              ? (product) => comparisonChoice(product.product_id, chosen, setChosen)
+              : undefined
+          }
           onClose={close}
           similarLabel="Find similar with the assistant"
           onSimilar={(product) => {

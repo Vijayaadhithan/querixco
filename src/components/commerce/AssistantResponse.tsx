@@ -2,6 +2,7 @@ import { Brand } from "@/components/marketing/Brand";
 import { useRef, useState } from "react";
 import { useShop } from "./ShopContext";
 import { usePortalUser } from "@/features/commerce/portal-context";
+import { comparisonChoice } from "@/features/commerce/comparison-selection";
 import {
   latestGroups,
   orderProducts,
@@ -10,7 +11,7 @@ import {
   type Product,
 } from "@/features/commerce/model";
 import { STOREFRONTS, isStorefront } from "@/features/commerce/storefronts";
-import { ProductOptions } from "./ProductComparison";
+import { Comparison, ComparisonTray, ProductOptions } from "./ProductComparison";
 import { ProductDialog, type ProductPreview } from "./ProductDialog";
 import type { ProductSort } from "@/features/commerce/model";
 
@@ -268,9 +269,15 @@ export function AssistantResponse({
   const hasInventory = groups.some((group) =>
     group.products.some((product) => product.demo_inventory),
   );
-  const [preview, setPreview] = useState<ProductPreview | null>(null);
+  const [preview, setPreview] = useState<(ProductPreview & { comparisonKey?: string }) | null>(
+    null,
+  );
+  const [selections, setSelections] = useState<Record<string, string[]>>({});
   const opener = useRef<HTMLElement | null>(null);
-  function openPreview(value: ProductPreview) {
+  function updateSelection(key: string, change: (current: string[]) => string[]) {
+    setSelections((current) => ({ ...current, [key]: change(current[key] ?? []) }));
+  }
+  function openPreview(value: NonNullable<typeof preview>) {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setPreview(value);
   }
@@ -280,12 +287,22 @@ export function AssistantResponse({
     if (restoreFocus) requestAnimationFrame(() => target?.focus({ preventScroll: true }));
   }
   const taskId = preview?.taskId;
+  const comparisonKey = preview?.comparisonKey;
   const dialog = preview && (
     <ProductDialog
       preview={preview}
       sample={sample}
       disabled={disabled}
+      loadPhotos={Boolean(portalUser)}
       hideCart={!actionable || commerce?.action === "basket"}
+      comparisonFor={
+        comparisonKey && preview.pool.length > 1
+          ? (product) =>
+              comparisonChoice(product.product_id, selections[comparisonKey] ?? [], (change) =>
+                updateSelection(comparisonKey, change),
+              )
+          : undefined
+      }
       onClose={closePreview}
       onAsk={
         actionable && shop?.ask && taskId
@@ -310,12 +327,16 @@ export function AssistantResponse({
     return (
       <div className="chat-response-content">
         <p className="chat-prose">{content}</p>
-        {placement !== "chat" && products.length > 1 && (
-          <div className="chat-suggestions">
-            <button type="button" onClick={() => openPreview({ products, pool: products })}>
-              Open comparison
-            </button>
-          </div>
+        {products.length > 1 && (
+          <Comparison
+            products={products}
+            sample={sample}
+            onDetails={
+              placement !== "chat"
+                ? (product) => openPreview({ products: [product], pool: products })
+                : undefined
+            }
+          />
         )}
         {dialog}
       </div>
@@ -363,7 +384,18 @@ export function AssistantResponse({
     );
   const hasProducts = groups.some((group) => group.products.length);
   const reply = <StorefrontReply content={content} commerce={commerce} groups={groups} />;
-  if (placement === "chat") return reply;
+  if (placement === "chat") {
+    return (
+      <>
+        {reply}
+        {groups.map((group) =>
+          group.action === "compare" && group.products.length > 1 ? (
+            <Comparison key={group.task_id} products={group.products} sample={sample} />
+          ) : null,
+        )}
+      </>
+    );
+  }
   if (!hasProducts && !timeline) return <p className="chat-prose">{content}</p>;
   return (
     <div className="chat-response-content">
@@ -384,11 +416,22 @@ export function AssistantResponse({
                 candidate.products.some((item) => item.product_id === product.product_id),
               ),
           );
-          const pool = orderProducts(earlier?.products ?? group.products, sort);
+          const batch = (group.action !== "recommend" && earlier?.products) || group.products;
+          const pool = orderProducts(batch, sort);
+          const selectionKey = `${group.task_id}:${actionable}:${batch.map((product) => product.product_id).join(",")}`;
+          const chosen = selections[selectionKey] ?? [];
+          const updateChoice = (change: (current: string[]) => string[]) =>
+            updateSelection(selectionKey, change);
           const browse = (products: Product[], choices = pool) =>
-            openPreview({ products, pool: choices, taskId: group.task_id });
-          const opensDialog = group.action === "compare" || group.action === "details";
+            openPreview({
+              products,
+              pool: choices,
+              taskId: group.task_id,
+              comparisonKey: selectionKey,
+            });
           const optionsCount = group.products.length;
+          const showComparison = group.action === "compare" && optionsCount > 1;
+          const opensDetails = group.action === "details" || group.action === "compare";
           const hasResultList = optionsCount > 0 && group.action === "recommend";
           const followUps = actionable && optionsCount > 0 && (
             <div className="chat-suggestions">
@@ -409,11 +452,9 @@ export function AssistantResponse({
             </div>
           );
           const intro =
-            group.action === "compare"
-              ? "Here’s how these options compare."
-              : group.action === "details"
-                ? "Here are the details from the listing."
-                : (group.reply || content).split(/\n\s*1\./)[0];
+            group.action === "details"
+              ? "Here are the details from the listing."
+              : (group.reply || content).split(/\n\s*1\./)[0];
           return (
             <section
               className="chat-product-response"
@@ -421,7 +462,7 @@ export function AssistantResponse({
               aria-label={group.query || "Product suggestions"}
             >
               {groups.length > 1 && <h3>{group.query || `Task ${group.task_id}`}</h3>}
-              {placement === "inline" && <p className="chat-prose">{intro}</p>}
+              {placement === "inline" && !showComparison && <p className="chat-prose">{intro}</p>}
               {hasResultList && (!storefrontResults || groups.length > 1) && (
                 <div className="chat-results-bar">
                   <p className="chat-results-count">
@@ -437,14 +478,32 @@ export function AssistantResponse({
                   {!storefrontResults && followUps}
                 </div>
               )}
-              {optionsCount > 0 && opensDialog && (
-                <div className="chat-suggestions">
-                  <button type="button" onClick={() => browse(group.products)}>
-                    {group.action === "compare" ? "Open comparison" : "View listing details"}
-                  </button>
-                </div>
+              {showComparison ? (
+                <Comparison
+                  products={group.products}
+                  sample={sample}
+                  onDetails={(product) => browse([product])}
+                />
+              ) : (
+                optionsCount > 0 &&
+                opensDetails && (
+                  <div className="chat-suggestions">
+                    <button type="button" onClick={() => browse(group.products)}>
+                      View listing details
+                    </button>
+                  </div>
+                )
               )}
-              {!opensDialog && optionsCount > 0 && (
+              {opensDetails && pool.length > 1 && (
+                <ComparisonTray
+                  products={pool}
+                  chosen={chosen}
+                  disabled={disabled}
+                  onClear={() => updateChoice(() => [])}
+                  onCompare={browse}
+                />
+              )}
+              {!opensDetails && optionsCount > 0 && (
                 <ProductOptions
                   key={`${group.task_id}:${group.action}:${actionable}:${group.products.map((p) => p.product_id).join(",")}`}
                   maximum={
@@ -458,6 +517,8 @@ export function AssistantResponse({
                   hideCart={timeline && !actionable}
                   sort={sort}
                   disabled={disabled}
+                  chosen={chosen}
+                  updateChoice={updateChoice}
                   onAsk={
                     actionable && shop?.ask
                       ? (product) => shop.ask!(product, group.task_id)

@@ -831,6 +831,7 @@
 }
 .commerce-comparison {
   overflow: auto;
+  max-width: 100%;
   border: 1px solid var(--c-line);
   border-radius: 8px;
   margin-bottom: 16px;

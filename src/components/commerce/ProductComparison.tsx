@@ -1,5 +1,6 @@
 import { ProductCard } from "./ProductCard";
 import { useState, type ReactNode } from "react";
+import { comparisonChoice } from "@/features/commerce/comparison-selection";
 import {
   attributeText,
   demoStockLabel,
@@ -127,6 +128,53 @@ export function Comparison({
     </div>
   );
 }
+
+export function ComparisonTray({
+  products,
+  chosen,
+  disabled,
+  onClear,
+  onCompare,
+}: {
+  products: Product[];
+  chosen: string[];
+  disabled: boolean;
+  onClear: () => void;
+  onCompare: (selected: Product[], pool: Product[]) => void;
+}) {
+  if (chosen.length === 0) return null;
+  return (
+    <div className="product-compare-tray">
+      <div aria-live="polite">
+        <strong>{chosen.length} of 2 selected</strong>
+        {chosen.map((id) => (
+          <span key={id}>{products.find((p) => p.product_id === id)?.title}</span>
+        ))}
+      </div>
+      <button
+        type="button"
+        className="product-clear-comparison"
+        onClick={onClear}
+        disabled={disabled}
+      >
+        Clear selection
+      </button>
+      <button
+        type="button"
+        disabled={chosen.length !== 2 || disabled}
+        onClick={() =>
+          onCompare(
+            products.filter((p) => chosen.includes(p.product_id)),
+            products,
+          )
+        }
+      >
+        Compare selected products
+      </button>
+    </div>
+  );
+}
+
 export function ProductOptions({
   group,
   maximum,
@@ -136,6 +184,8 @@ export function ProductOptions({
   hideCart = false,
   sort = "relevance",
   disabled,
+  chosen,
+  updateChoice,
   onDetails,
   onAsk,
   onCompare,
@@ -148,11 +198,12 @@ export function ProductOptions({
   hideCart?: boolean;
   sort?: ProductSort;
   disabled: boolean;
+  chosen: string[];
+  updateChoice: (change: (current: string[]) => string[]) => void;
   onDetails?: (p: Product) => void;
   onAsk?: (p: Product) => void;
   onCompare?: (selected: Product[], pool: Product[]) => void;
 }) {
-  const [chosen, setChosen] = useState<string[]>([]);
   const { products } = group;
   const ordered = orderProducts(products, sort);
   const details = group.action === "details";
@@ -196,73 +247,39 @@ export function ProductOptions({
         role="region"
         aria-label="Product options"
       >
-        {ordered.map((product, index) => {
-          const selected = chosen.includes(product.product_id);
-          return (
-            <ProductCard
-              key={product.product_id}
-              product={product}
-              hideCart={hideCart}
-              optionNumber={
-                storefrontResults && !details && hasOptionNumbers
-                  ? (product.display_position ?? index + 1)
-                  : undefined
-              }
-              sample={sample}
-              catalog={storefrontResults && !details}
-              priority={storefrontResults && prioritize && index === 0}
-              details={details}
-              disabled={disabled}
-              showFacts
-              sharedReasons={common}
-              comparison={
-                canCompare
-                  ? {
-                      selected,
-                      disabled: !selected && chosen.length >= 2,
-                      toggle: () =>
-                        setChosen((current) =>
-                          selected
-                            ? current.filter((id) => id !== product.product_id)
-                            : [...current, product.product_id],
-                        ),
-                    }
-                  : undefined
-              }
-              onAsk={onAsk ? () => onAsk(product) : undefined}
-              onDetails={onDetails ? () => onDetails(product) : undefined}
-            />
-          );
-        })}
-      </div>
-      {canCompare && chosen.length > 0 && (
-        <div className="product-compare-tray">
-          <div aria-live="polite">
-            <strong>{chosen.length} of 2 selected</strong>
-            {chosen.map((id) => (
-              <span key={id}>{products.find((p) => p.product_id === id)?.title}</span>
-            ))}
-          </div>
-          <button
-            type="button"
-            className="product-clear-comparison"
-            onClick={() => setChosen([])}
-            disabled={disabled}
-          >
-            Clear selection
-          </button>
-          <button
-            disabled={chosen.length !== 2 || disabled}
-            onClick={() =>
-              onCompare?.(
-                ordered.filter((p) => chosen.includes(p.product_id)),
-                ordered,
-              )
+        {ordered.map((product, index) => (
+          <ProductCard
+            key={product.product_id}
+            product={product}
+            hideCart={hideCart}
+            optionNumber={
+              storefrontResults && !details && hasOptionNumbers
+                ? (product.display_position ?? index + 1)
+                : undefined
             }
-          >
-            Compare selected products
-          </button>
-        </div>
+            sample={sample}
+            catalog={storefrontResults && !details}
+            priority={storefrontResults && prioritize && index === 0}
+            details={details}
+            disabled={disabled}
+            showFacts
+            sharedReasons={common}
+            comparison={
+              canCompare ? comparisonChoice(product.product_id, chosen, updateChoice) : undefined
+            }
+            onAsk={onAsk ? () => onAsk(product) : undefined}
+            onDetails={onDetails ? () => onDetails(product) : undefined}
+          />
+        ))}
+      </div>
+      {canCompare && onCompare && (
+        <ComparisonTray
+          products={ordered}
+          chosen={chosen}
+          disabled={disabled}
+          onClear={() => updateChoice(() => [])}
+          onCompare={onCompare}
+        />
       )}
     </>
   );

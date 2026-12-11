@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import type { Product } from "@/features/commerce/model";
 import { PortalDialog } from "./PortalDialog";
-import { ProductCard } from "./ProductCard";
+import { ProductCard, type ProductComparisonChoice } from "./ProductCard";
 import { Comparison } from "./ProductComparison";
 
 export type ProductPreview = {
@@ -16,6 +16,8 @@ export function ProductDialog({
   sample = false,
   disabled = false,
   hideCart = false,
+  loadPhotos = false,
+  comparisonFor,
   onClose,
   onAsk,
   onSimilar,
@@ -25,6 +27,8 @@ export function ProductDialog({
   sample?: boolean;
   disabled?: boolean;
   hideCart?: boolean;
+  loadPhotos?: boolean;
+  comparisonFor?: (product: Product) => ProductComparisonChoice;
   onClose: () => void;
   onAsk?: (product: Product) => void;
   onSimilar?: (product: Product) => void;
@@ -92,9 +96,12 @@ export function ProductDialog({
               key={detail.product_id}
               product={detail}
               details
+              pinnedActions
               sample={sample}
               disabled={disabled}
               hideCart={hideCart}
+              loadPhotos={loadPhotos}
+              comparison={comparisonFor?.(detail)}
               onAsk={onAsk ? () => onAsk(detail) : undefined}
             />
             {onSimilar && (

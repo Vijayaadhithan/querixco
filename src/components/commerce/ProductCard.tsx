@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   AMAZON_THUMBNAIL,
   CATALOG_IMAGE_SIZES,
@@ -13,11 +13,68 @@ import {
   variantLabel,
   type Product,
 } from "@/features/commerce/model";
+import { portalRequest } from "@/features/commerce/portal-client";
+
+export type ProductComparisonChoice = { selected: boolean; disabled: boolean; toggle: () => void };
+
+function isProductPhoto(url: string, sample: boolean) {
+  return (
+    /^https:\/\//.test(url) ||
+    (sample && /^\/commerce\/(?:[a-z-]+\.svg|photos\/[a-z-]+\.webp)$/.test(url))
+  );
+}
+
+function ProductPhoto({
+  image,
+  title,
+  catalog,
+  details,
+  priority,
+}: {
+  image?: string;
+  title: string;
+  catalog: boolean;
+  details: boolean;
+  priority: boolean;
+}) {
+  const [failed, setFailed] = useState(false);
+  const [useOriginal, setUseOriginal] = useState(false);
+  if (!image || failed) {
+    return (
+      <div className="commerce-image-fallback">
+        <ImageOff size={24} aria-hidden="true" />
+        <span>Image unavailable</span>
+      </div>
+    );
+  }
+  const thumbnail =
+    (catalog || details) && !useOriginal ? image.match(AMAZON_THUMBNAIL)?.[1] : undefined;
+  const sources = thumbnail ? catalogImageSources(thumbnail) : undefined;
+  return (
+    <img
+      src={sources?.src ?? image}
+      srcSet={sources?.srcSet}
+      sizes={
+        thumbnail ? (details ? "(max-width: 640px) 86vw, 420px" : CATALOG_IMAGE_SIZES) : undefined
+      }
+      alt={title}
+      width={640}
+      height={640}
+      loading={priority || details ? "eager" : "lazy"}
+      fetchPriority={priority ? "high" : undefined}
+      decoding="async"
+      referrerPolicy="no-referrer"
+      onError={() => (thumbnail ? setUseOriginal(true) : setFailed(true))}
+    />
+  );
+}
 
 export function ProductCard({
   product,
   sample = false,
   details = false,
+  pinnedActions = false,
+  loadPhotos = false,
   catalog = false,
   priority = false,
   hideCart = false,
@@ -33,6 +90,8 @@ export function ProductCard({
   product: Product;
   sample?: boolean;
   details?: boolean;
+  pinnedActions?: boolean;
+  loadPhotos?: boolean;
   catalog?: boolean;
   priority?: boolean;
   hideCart?: boolean;
@@ -42,15 +101,15 @@ export function ProductCard({
   onSimilar?: () => void;
   sharedReasons?: string[];
   showFacts?: boolean;
-  comparison?: { selected: boolean; disabled: boolean; toggle: () => void };
+  comparison?: ProductComparisonChoice;
   disabled?: boolean;
 }) {
   const shop = useShop();
   const saved = shop?.savedIds
     ? shop.savedIds.has(product.product_id)
     : shop?.saved.some((p) => p.product_id === product.product_id);
-  const [failed, setFailed] = useState(false);
-  const [useOriginal, setUseOriginal] = useState(false);
+  const [extraPhotos, setExtraPhotos] = useState<string[]>([]);
+  const [photo, setPhoto] = useState<string>();
   const [selectedSku, setSelectedSku] = useState("");
   const variantGroup = useId();
   const inventory = product.demo_inventory;
@@ -60,36 +119,58 @@ export function ProductCard({
     variants.find((item) => item.quantity > 0) ??
     variants[0];
   const stock = details ? (variant ?? inventory) : inventory;
-  const candidate = product.image_urls?.[0];
-  const image =
-    candidate &&
-    (/^https:\/\//.test(candidate) ||
-      (sample && /^\/commerce\/(?:[a-z-]+\.svg|photos\/[a-z-]+\.webp)$/.test(candidate)))
-      ? candidate
-      : undefined;
-  const thumbnail =
-    (catalog || details) && !useOriginal ? image?.match(AMAZON_THUMBNAIL)?.[1] : undefined;
-  const imageSources = thumbnail ? catalogImageSources(thumbnail) : undefined;
+  const listingPhotos = (product.image_urls ?? []).filter((url) => isProductPhoto(url, sample));
+  const photos = details ? [...new Set([...listingPhotos, ...extraPhotos])] : listingPhotos;
+  const image = photo && photos.includes(photo) ? photo : photos[0];
+  const productId = product.product_id;
+  const needsPhotos = loadPhotos && details && !sample && listingPhotos.length < 2;
+  useEffect(() => {
+    if (!needsPhotos || !/^amazon:[A-Z0-9]{10}$/.test(productId)) return;
+    const controller = new AbortController();
+    const params = new URLSearchParams({ product_id: productId });
+    void portalRequest<Product>(`shop/product?${params}`, "GET", undefined, controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted && result.product_id === productId) {
+          setExtraPhotos((result.image_urls ?? []).filter((url) => isProductPhoto(url, false)));
+        }
+      })
+      .catch(() => {
+        // The product remains usable with the photos already present in the listing.
+      });
+    return () => controller.abort();
+  }, [needsPhotos, productId]);
   const facts = ["size", "shoe_size", "department", "material", "color", "scent", "style"]
     .filter((field) => product.attributes[field]?.value != null)
     .slice(0, showFacts ? 2 : 0);
   const reasons = (product.why_recommended ?? []).filter(
     (reason) => details || !sharedReasons.includes(reason),
   );
+  const compare = comparison && (
+    <label className="product-compare-choice">
+      <input
+        type="checkbox"
+        aria-label={`${pinnedActions ? "Mark to compare" : "Compare"} ${product.title}`}
+        checked={comparison.selected}
+        disabled={disabled || comparison.disabled}
+        onChange={comparison.toggle}
+      />
+      {pinnedActions ? "Mark to compare" : "Compare"}
+    </label>
+  );
+  const addToCart = shop?.add && !sample && !hideCart && (
+    <button
+      type="button"
+      className="store-add-to-cart"
+      aria-label={`Add ${product.title} to cart`}
+      disabled={shop.busy || disabled || stock?.quantity === 0}
+      onClick={() => shop.add?.(product, details ? variant?.sku : undefined)}
+    >
+      <ShoppingCart size={14} aria-hidden="true" /> Add to cart
+    </button>
+  );
   const actions = (
     <>
-      {comparison && (
-        <label className="product-compare-choice">
-          <input
-            type="checkbox"
-            aria-label={`Compare ${product.title}`}
-            checked={comparison.selected}
-            disabled={disabled || comparison.disabled}
-            onChange={comparison.toggle}
-          />
-          Compare
-        </label>
-      )}
+      {!pinnedActions && compare}
       {onAsk && (
         <button
           type="button"
@@ -116,73 +197,93 @@ export function ProductCard({
       )}
     </>
   );
+  const mainPhoto = (
+    <div className={`commerce-product-image${image?.endsWith(".webp") ? " has-photo" : ""}`}>
+      <ProductPhoto
+        key={image}
+        image={image}
+        title={product.title}
+        catalog={catalog}
+        details={details}
+        priority={priority}
+      />
+      {catalog && onDetails && (
+        <button
+          type="button"
+          className="store-card-image-action"
+          tabIndex={-1}
+          aria-hidden="true"
+          disabled={disabled}
+          onClick={onDetails}
+        />
+      )}
+      {shop && (
+        <button
+          className="store-save"
+          aria-label={`${saved ? "Remove" : "Save"} ${product.title}${saved ? " from " : " to "}${shop.savedIds ? "wishlist" : "shortlist"}`}
+          aria-pressed={saved}
+          disabled={shop.busy}
+          onClick={() => shop.toggleSaved(product)}
+        >
+          <Heart
+            size={catalog ? 14 : 18}
+            fill={saved ? "currentColor" : "none"}
+            aria-hidden="true"
+          />
+        </button>
+      )}
+      {catalog && optionNumber !== undefined ? (
+        <span className="store-option-number" aria-label={`Option ${optionNumber}`}>
+          #{optionNumber}
+        </span>
+      ) : (
+        !catalog && (
+          <span className="commerce-product-number">Option {product.display_position ?? 1}</span>
+        )
+      )}
+      {sample && <span className="commerce-image-label">Sample product</span>}
+    </div>
+  );
   return (
     <article
       className={`commerce-product${catalog ? " store-card" : ""}${comparison?.selected ? " is-selected" : ""}`}
     >
-      <div className={`commerce-product-image${image?.endsWith(".webp") ? " has-photo" : ""}`}>
-        {image && !failed ? (
-          <img
-            src={imageSources?.src ?? image}
-            srcSet={imageSources?.srcSet}
-            sizes={
-              thumbnail
-                ? details
-                  ? "(max-width: 640px) 86vw, 420px"
-                  : CATALOG_IMAGE_SIZES
-                : undefined
-            }
-            alt={product.title}
-            width={640}
-            height={640}
-            loading={priority || details ? "eager" : "lazy"}
-            fetchPriority={priority ? "high" : undefined}
-            decoding="async"
-            referrerPolicy="no-referrer"
-            onError={() => (thumbnail ? setUseOriginal(true) : setFailed(true))}
-          />
-        ) : (
-          <div className="commerce-image-fallback">
-            <ImageOff size={24} />
-            <span>Image unavailable</span>
-          </div>
-        )}
-        {catalog && onDetails && (
-          <button
-            type="button"
-            className="store-card-image-action"
-            tabIndex={-1}
-            aria-hidden="true"
-            disabled={disabled}
-            onClick={onDetails}
-          />
-        )}
-        {shop && (
-          <button
-            className="store-save"
-            aria-label={`${saved ? "Remove" : "Save"} ${product.title}${saved ? " from " : " to "}${shop.savedIds ? "wishlist" : "shortlist"}`}
-            aria-pressed={saved}
-            disabled={shop.busy}
-            onClick={() => shop.toggleSaved(product)}
-          >
-            <Heart
-              size={catalog ? 14 : 18}
-              fill={saved ? "currentColor" : "none"}
-              aria-hidden="true"
-            />
-          </button>
-        )}
-        {catalog && optionNumber !== undefined ? (
-          <span className="store-option-number" aria-label={`Option ${optionNumber}`}>
-            #{optionNumber}
-          </span>
-        ) : (
-          !catalog && (
-            <span className="commerce-product-number">Option {product.display_position ?? 1}</span>
-          )
-        )}
-        {sample && <span className="commerce-image-label">Sample product</span>}
-      </div>
+      {pinnedActions && (addToCart || compare) && (
+        <div className="store-detail-actions">
+          {addToCart}
+          {compare}
+        </div>
+      )}
+      {details ? (
+        <div className="commerce-product-media">
+          {mainPhoto}
+          {photos.length > 1 && (
+            <div className="store-product-photos" role="group" aria-label="Product photos">
+              {photos.map((url, index) => (
+                <button
+                  type="button"
+                  key={url}
+                  aria-label={`Photo ${index + 1} of ${photos.length}`}
+                  aria-pressed={url === image}
+                  onClick={() => setPhoto(url)}
+                >
+                  <img
+                    src={url}
+                    alt=""
+                    width={48}
+                    height={48}
+                    loading="lazy"
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+        mainPhoto
+      )}
       <div className="commerce-product-body">
         {product.brand?.value?.trim() && <p className="commerce-brand">{product.brand.value}</p>}
         <h3 title={showFacts || catalog ? product.title : undefined}>
@@ -302,17 +403,7 @@ export function ProductCard({
           </dl>
         )}
         {catalog ? <div className="store-card-actions">{actions}</div> : actions}
-        {shop?.add && !sample && !hideCart && (
-          <button
-            type="button"
-            className="store-add-to-cart"
-            aria-label={`Add ${product.title} to cart`}
-            disabled={shop.busy || disabled || stock?.quantity === 0}
-            onClick={() => shop.add?.(product, details ? selectedSku || undefined : undefined)}
-          >
-            <ShoppingCart size={14} aria-hidden="true" /> Add to cart
-          </button>
-        )}
+        {!pinnedActions && addToCart}
       </div>
     </article>
   );
