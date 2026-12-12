@@ -4,6 +4,7 @@ import { latestGroups, type Commerce, type Task, type Message } from "@/features
 import { PRICE_PRESETS } from "@/features/commerce/collections";
 
 const fields = [
+  "minimum rating",
   "maximum price",
   "minimum price",
   "size",
@@ -16,11 +17,13 @@ const fields = [
 type Field = (typeof fields)[number];
 function valueOf(task: Task, field: Field): string {
   const value =
-    field === "maximum price"
-      ? task.filters.max_price
-      : field === "minimum price"
-        ? task.filters.min_price
-        : task.filters.attributes?.[field];
+    field === "minimum rating"
+      ? task.filters.min_rating
+      : field === "maximum price"
+        ? task.filters.max_price
+        : field === "minimum price"
+          ? task.filters.min_price
+          : task.filters.attributes?.[field];
   return value == null ? "" : String(value);
 }
 function command(task: Task, field: Field, value: string) {
@@ -56,9 +59,12 @@ export function ShoppingFilters({
   );
   const changes = prior ? fields.filter((f) => valueOf(task, f) !== valueOf(prior, f)) : [];
   const undo = changes.length === 1 ? changes[0] : null;
-  const valid = editing?.endsWith("price")
-    ? /^\d{1,12}(?:\.\d{1,2})?$/.test(value.trim())
-    : !!value.trim();
+  const valid =
+    editing === "minimum rating"
+      ? /^(?:[0-4](?:\.\d{1,2})?|5(?:\.0{1,2})?)$/.test(value.trim())
+      : editing?.endsWith("price")
+        ? /^\d{1,12}(?:\.\d{1,2})?$/.test(value.trim())
+        : !!value.trim();
   const maximum = Number(task.filters.max_price);
   const originallyUnder = messages.some(
     (m, index) =>
@@ -296,6 +302,44 @@ export function ShoppingFacets({
   return (
     <aside className="store-facets" aria-label="Filter search results" data-expanded={expanded}>
       <h3>Filters</h3>
+      {applied > 0 && (
+        <div className="applied-filters" aria-label="Active filters">
+          {fields
+            .filter((field) => valueOf(task, field))
+            .map((field) => {
+              const value = valueOf(task, field);
+              const label =
+                field === "maximum price"
+                  ? "Up to $" + value
+                  : field === "minimum price"
+                    ? "From $" + value
+                    : field === "minimum rating"
+                      ? value + "★ & up"
+                      : value;
+              return (
+                <button
+                  type="button"
+                  key={field}
+                  disabled={disabled}
+                  aria-label={"Remove " + field + " " + value}
+                  onClick={() => onSend(command(task, field, ""))}
+                >
+                  {label} ×
+                </button>
+              );
+            })}
+          {inStock && (
+            <button
+              type="button"
+              disabled={disabled}
+              aria-label="Remove in-stock filter"
+              onClick={() => onSend(`For task ${task.id}, remove availability`)}
+            >
+              In stock ×
+            </button>
+          )}
+        </div>
+      )}
       <button
         type="button"
         className="store-filter-toggle"
@@ -354,6 +398,36 @@ export function ShoppingFacets({
             </label>
           );
         })}
+        <label>
+          Minimum rating
+          <select
+            value={valueOf(task, "minimum rating")}
+            disabled={disabled}
+            onChange={(event) => onSend(command(task, "minimum rating", event.target.value))}
+          >
+            <option value="">Any rating</option>
+            {[
+              ...new Set(
+                [valueOf(task, "minimum rating"), "4.5", "4", "3.5", "3"]
+                  .filter(Boolean)
+                  .map(Number),
+              ),
+            ]
+              .sort((a, b) => b - a)
+              .map((n) => (
+                <option
+                  key={n}
+                  value={
+                    Number(valueOf(task, "minimum rating")) === n
+                      ? valueOf(task, "minimum rating")
+                      : String(n)
+                  }
+                >
+                  {n} stars &amp; up
+                </option>
+              ))}
+          </select>
+        </label>
         {(hasInventory || inStock) && (
           <label className="store-stock-filter">
             <input

@@ -39,18 +39,22 @@ export type Product = {
   why_recommended?: string[];
   display_position?: number;
 };
-export type ProductSort = "relevance" | "price-asc" | "price-desc";
+export type ProductSort = "relevance" | "price-asc" | "price-desc" | "rating-desc";
 
 export type SalesResultSort = Exclude<ProductSort, "relevance">;
 
 export function isSalesResultSort(value: unknown): value is SalesResultSort {
-  return value === "price-asc" || value === "price-desc";
+  return value === "price-asc" || value === "price-desc" || value === "rating-desc";
 }
 
 export function orderProducts(products: Product[], sort: ProductSort) {
   if (sort === "relevance") return products;
   const amount = (product: Product) =>
-    product.price.amount?.trim() ? Number(product.price.amount) : NaN;
+    sort === "rating-desc"
+      ? (product.rating?.average ?? 0)
+      : product.price.amount?.trim()
+        ? Number(product.price.amount)
+        : NaN;
   return [...products]
     .sort((a, b) => {
       const left = amount(a);
@@ -68,6 +72,7 @@ export type Task = {
   need?: string;
   recipient?: string;
   filters: {
+    min_rating?: string | number | null;
     min_price?: string | number | null;
     max_price?: string | number | null;
     demo_in_stock?: boolean | null;
@@ -135,7 +140,7 @@ export type Commerce = {
     method?: string;
     evidence?: { text?: string };
   };
-  batch_operation?: "sort_rating" | "cheapest";
+  batch_operation?: "sort_rating" | "cheapest" | "previous_list";
   sales_shortlist?: boolean;
   sales_cart_correction?: { color: boolean };
   cart_updated?: boolean;

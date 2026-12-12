@@ -143,6 +143,9 @@ function shortReply(text: string, opening: number) {
       (sentence, index) =>
         index < opening ||
         listingLimit.test(sentence) ||
+        /^(?:For (?:the lowest price|a dressier look)|Option \d+ (?:has the lowest|is a lower-priced)|Would you like|Do you have a budget|I found candidates|I narrowed|I found \d+ matching)/i.test(
+          sentence,
+        ) ||
         /^Which option should I (?:save|add)\?/i.test(sentence) ||
         /^(?:Budget|Minimum rating):|^At least [\d,]+ customer ratings/i.test(sentence),
     )

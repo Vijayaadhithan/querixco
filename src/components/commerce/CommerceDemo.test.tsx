@@ -1485,6 +1485,8 @@ it("automatically displays every retrieved card and offers catalog filter values
     [...element.querySelectorAll<HTMLSelectElement>(".store-facets select")].find((select) =>
       select.labels?.[0]?.textContent?.startsWith(name),
     )!;
+  expect(element.querySelector('button[aria-label="Remove maximum price 29.99"]')).toBeTruthy();
+  expect(dropdown("Minimum rating").value).toBe("");
   const colorOptions = () => [...dropdown("Color").options].map((option) => option.value);
   expect(colorOptions()).toEqual(["", "Blue", "White"]);
   expect([...dropdown("Size").options].map((option) => option.value)).toEqual(["", "M", "S"]);
@@ -1557,6 +1559,13 @@ it("keeps the server rating order visible after a manual price sort", async () =
     sort.value = "price-desc";
     sort.dispatchEvent(new Event("change", { bubbles: true }));
   });
+  await act(async () => {
+    sort.value = "rating-desc";
+    sort.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(element.querySelector(".store-search-results .commerce-product h3")?.textContent).toBe(
+    topRated.title,
+  );
   await submitText("Sort them by highest customer rating.");
   const cards = element.querySelectorAll(".store-turn:last-child .commerce-product");
   expect(cards[0]?.querySelector("h3")?.textContent).toBe(topRated.title);

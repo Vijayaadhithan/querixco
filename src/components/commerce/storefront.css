@@ -998,8 +998,45 @@
   font-size: 10px;
   line-height: 1.25;
 }
-.commerce-app.store-page .store-card .commerce-reasons {
+.commerce-app.store-page .store-card .commerce-reasons:empty,
+.commerce-app.store-page .store-card .commerce-reasons p + p {
   display: none;
+}
+.commerce-app.store-page .store-card .commerce-reasons p {
+  font-size: 12px;
+  color: var(--c-muted);
+  margin: 4px 0;
+}
+.commerce-app.store-page .store-card .commerce-reasons p > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.applied-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 10px;
+  min-width: 0;
+}
+.applied-filters button {
+  background: var(--c-surface, white);
+  color: inherit;
+  border: 1px solid currentColor;
+  border-radius: 16px;
+  font-size: 12px;
+  padding: 6px 10px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.applied-filters button:hover {
+  text-decoration: underline;
+}
+.applied-filters button:disabled {
+  opacity: 0.55;
 }
 .store-card-actions {
   display: flex;

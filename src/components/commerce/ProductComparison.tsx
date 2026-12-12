@@ -95,6 +95,25 @@ export function Comparison({
               <td key={product.product_id}>{productPrice(product)}</td>
             ))}
           </tr>
+          {products.some((p) => p.rating?.average != null) && (
+            <tr>
+              <th>Customer rating</th>
+              {products.map((p) => (
+                <td key={p.product_id}>
+                  {p.rating?.average == null ? (
+                    "Not specified"
+                  ) : (
+                    <>
+                      {p.rating.average.toFixed(1)} / 5
+                      {p.rating.count
+                        ? " · " + p.rating.count.toLocaleString("en-US") + " ratings"
+                        : ""}
+                    </>
+                  )}
+                </td>
+              ))}
+            </tr>
+          )}
           {visible.map((field) => (
             <tr key={field}>
               <th>{field.replaceAll("_", " ")}</th>

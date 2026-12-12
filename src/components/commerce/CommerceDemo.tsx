@@ -1653,7 +1653,16 @@ export function CommerceDemo({
                             value={resultSort}
                             onChange={(event) => setResultSort(event.target.value as ProductSort)}
                           >
-                            <option value="relevance">Relevance</option>
+                            <option value="relevance">
+                              {resultBatch?.batch_operation === "sort_rating"
+                                ? "Highest rated first"
+                                : resultBatch?.batch_operation === "cheapest"
+                                  ? "Lowest prices first"
+                                  : "Relevance"}
+                            </option>
+                            {resultBatch?.batch_operation !== "sort_rating" && (
+                              <option value="rating-desc">Highest rated first</option>
+                            )}
                             <option value="price-asc">Price: low to high</option>
                             <option value="price-desc">Price: high to low</option>
                           </select>

@@ -139,7 +139,17 @@ export function ProductCard({
       });
     return () => controller.abort();
   }, [needsPhotos, productId]);
-  const facts = ["size", "shoe_size", "department", "material", "color", "scent", "style"]
+  const facts = [
+    "color",
+    "material",
+    "fit",
+    "pattern",
+    "size",
+    "shoe_size",
+    "department",
+    "scent",
+    "style",
+  ]
     .filter((field) => product.attributes[field]?.value != null)
     .slice(0, showFacts ? 2 : 0);
   const reasons = (product.why_recommended ?? []).filter(
@@ -357,6 +367,11 @@ export function ProductCard({
             </p>
           ))}
         </div>
+        {product.rating?.average != null && !product.rating.count && (
+          <p className="product-rating">
+            {Number(product.rating.average).toFixed(1)} / 5 · Rating count unavailable
+          </p>
+        )}
         {product.rating?.average != null &&
           product.rating.count != null &&
           product.rating.count > 0 && (
