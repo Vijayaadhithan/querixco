@@ -1205,7 +1205,7 @@ export function CommerceDemo({
     const sortedSalesResult =
       salesShortlists &&
       !fromSearch &&
-      /\b(?:compare|add|put|place|stock|sold out|available (?:size|colou?r|variant))\b/.test(
+      /\b(?:compare|add|put|place|stock|offers?|deals?|discounts?|sold out|available (?:size|colou?r|variant))\b/.test(
         normalizedMessage,
       ) &&
       isSalesResultSort(resultSort)

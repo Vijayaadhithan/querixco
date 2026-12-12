@@ -96,7 +96,7 @@ export function shopperMessage(text: string, groups: Group[]) {
     }
   }
   const edit =
-    /^For task (\d+), (set|remove) (maximum price|minimum price|size|color|material|style|scent)(?: to (.+))?$/i.exec(
+    /^For task (\d+), (set|remove) (maximum price|minimum price|minimum rating|availability|size|color|material|style|scent|volume)(?: to (.+))?$/i.exec(
       text,
     );
   if (edit) {
