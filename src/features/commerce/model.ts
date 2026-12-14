@@ -120,7 +120,34 @@ export function isCartVariantSelection(value: unknown): value is CartVariantSele
   );
 }
 
+export type ResultContext = {
+  turn_id: number;
+  marked: string[];
+  failed_images: string[];
+  viewed?: string;
+};
+
+export function isResultContext(value: unknown): value is ResultContext {
+  if (!value || typeof value !== "object") return false;
+  const data = value as Partial<ResultContext>;
+  const valid = (id: unknown) => typeof id === "string" && /^amazon:[A-Z0-9]{10}$/.test(id);
+  return (
+    Number.isSafeInteger(data.turn_id) &&
+    Number(data.turn_id) > 0 &&
+    Array.isArray(data.marked) &&
+    data.marked.length <= 5 &&
+    data.marked.every(valid) &&
+    new Set(data.marked).size === data.marked.length &&
+    Array.isArray(data.failed_images) &&
+    data.failed_images.length <= 100 &&
+    data.failed_images.every(valid) &&
+    (data.viewed === undefined || valid(data.viewed))
+  );
+}
+
 export type Commerce = {
+  shopping_reset?: boolean;
+  intent?: { intent?: string };
   action: string;
   handoff?: {
     targets: {

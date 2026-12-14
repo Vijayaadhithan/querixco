@@ -248,6 +248,7 @@ export function AssistantResponse({
   actionable,
   previousGroups = [],
   placement = "inline",
+  onContext,
   prioritize = true,
   sort = "relevance",
   disabled,
@@ -259,6 +260,7 @@ export function AssistantResponse({
   actionable: boolean;
   previousGroups?: Group[];
   placement?: "inline" | "chat" | "timeline";
+  onContext?: (patch: { marked?: string[]; viewed?: string; photo?: [string, boolean] }) => void;
   prioritize?: boolean;
   sort?: ProductSort;
   disabled: boolean;
@@ -280,7 +282,12 @@ export function AssistantResponse({
   const [selections, setSelections] = useState<Record<string, string[]>>({});
   const opener = useRef<HTMLElement | null>(null);
   function updateSelection(key: string, change: (current: string[]) => string[]) {
-    setSelections((current) => ({ ...current, [key]: change(current[key] ?? []) }));
+    const marked = change(selections[key] ?? []);
+    setSelections({ ...selections, [key]: marked });
+    onContext?.({ marked });
+  }
+  function reportPhoto(id: string, failed: boolean) {
+    onContext?.({ photo: [id, failed] });
   }
   function openPreview(value: NonNullable<typeof preview>) {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -296,6 +303,8 @@ export function AssistantResponse({
   const dialog = preview && (
     <ProductDialog
       preview={preview}
+      onPhotoStatus={reportPhoto}
+      onView={(viewed) => onContext?.({ viewed })}
       sample={sample}
       disabled={disabled}
       loadPhotos={Boolean(portalUser)}
@@ -510,6 +519,7 @@ export function AssistantResponse({
               )}
               {!opensDetails && optionsCount > 0 && (
                 <ProductOptions
+                  onPhotoStatus={reportPhoto}
                   key={`${group.task_id}:${group.action}:${actionable}:${group.products.map((p) => p.product_id).join(",")}`}
                   maximum={
                     commerce?.preferences.tasks.find((task) => task.id === group.task_id)?.filters

@@ -25,21 +25,24 @@ function isProductPhoto(url: string, sample: boolean) {
 }
 
 function ProductPhoto({
-  image,
+  images,
+  onStatus,
   title,
   catalog,
   details,
   priority,
 }: {
-  image?: string;
+  images: string[];
+  onStatus?: (failed: boolean) => void;
   title: string;
   catalog: boolean;
   details: boolean;
   priority: boolean;
 }) {
-  const [failed, setFailed] = useState(false);
+  const [index, setIndex] = useState(0);
+  const image = images[index];
   const [useOriginal, setUseOriginal] = useState(false);
-  if (!image || failed) {
+  if (!image) {
     return (
       <div className="commerce-image-fallback">
         <ImageOff size={24} aria-hidden="true" />
@@ -64,7 +67,16 @@ function ProductPhoto({
       fetchPriority={priority ? "high" : undefined}
       decoding="async"
       referrerPolicy="no-referrer"
-      onError={() => (thumbnail ? setUseOriginal(true) : setFailed(true))}
+      onLoad={() => onStatus?.(false)}
+      onError={() => {
+        if (thumbnail) {
+          setUseOriginal(true);
+          return;
+        }
+        if (index + 1 >= images.length) onStatus?.(true);
+        setIndex(index + 1);
+        setUseOriginal(false);
+      }}
     />
   );
 }
@@ -75,6 +87,7 @@ export function ProductCard({
   details = false,
   pinnedActions = false,
   loadPhotos = false,
+  onPhotoStatus,
   catalog = false,
   priority = false,
   hideCart = false,
@@ -92,6 +105,7 @@ export function ProductCard({
   details?: boolean;
   pinnedActions?: boolean;
   loadPhotos?: boolean;
+  onPhotoStatus?: (id: string, failed: boolean) => void;
   catalog?: boolean;
   priority?: boolean;
   hideCart?: boolean;
@@ -211,7 +225,8 @@ export function ProductCard({
     <div className={`commerce-product-image${image?.endsWith(".webp") ? " has-photo" : ""}`}>
       <ProductPhoto
         key={image}
-        image={image}
+        images={image ? [image, ...photos.filter((url) => url !== image).slice(0, 2)] : []}
+        onStatus={(failed) => onPhotoStatus?.(productId, failed)}
         title={product.title}
         catalog={catalog}
         details={details}

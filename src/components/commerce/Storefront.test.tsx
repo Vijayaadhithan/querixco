@@ -258,5 +258,5 @@ it("loads more photos in the dialog and shares its comparison marks with the cat
   expect(
     element.querySelectorAll(".store-product-grid .product-compare-choice input:checked"),
   ).toHaveLength(2);
-  expect(element.querySelector(".product-compare-tray")?.textContent).toContain("2 of 2 selected");
+  expect(element.querySelector(".product-compare-tray")?.textContent).toContain("2 of 5 selected");
 });

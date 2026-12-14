@@ -1,6 +1,6 @@
 import { ProductCard } from "./ProductCard";
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { comparisonChoice } from "@/features/commerce/comparison-selection";
+import { comparisonChoice, comparisonLimit } from "@/features/commerce/comparison-selection";
 import {
   attributeText,
   demoStockLabel,
@@ -165,7 +165,9 @@ export function ComparisonTray({
   return (
     <div className="product-compare-tray">
       <div aria-live="polite">
-        <strong>{chosen.length} of 2 selected</strong>
+        <strong>
+          {chosen.length} of {comparisonLimit} selected
+        </strong>
         {chosen.map((id) => (
           <span key={id}>{products.find((p) => p.product_id === id)?.title}</span>
         ))}
@@ -180,7 +182,7 @@ export function ComparisonTray({
       </button>
       <button
         type="button"
-        disabled={chosen.length !== 2 || disabled}
+        disabled={chosen.length < 2 || disabled}
         onClick={() =>
           onCompare(
             products.filter((p) => chosen.includes(p.product_id)),
@@ -205,6 +207,7 @@ export function ProductOptions({
   disabled,
   chosen,
   updateChoice,
+  onPhotoStatus,
   onDetails,
   onAsk,
   onCompare,
@@ -218,6 +221,7 @@ export function ProductOptions({
   sort?: ProductSort;
   disabled: boolean;
   chosen: string[];
+  onPhotoStatus?: (id: string, failed: boolean) => void;
   updateChoice: (change: (current: string[]) => string[]) => void;
   onDetails?: (p: Product) => void;
   onAsk?: (p: Product) => void;
@@ -270,6 +274,7 @@ export function ProductOptions({
           <ProductCard
             key={product.product_id}
             product={product}
+            onPhotoStatus={onPhotoStatus}
             hideCart={hideCart}
             optionNumber={
               storefrontResults && !details && hasOptionNumbers

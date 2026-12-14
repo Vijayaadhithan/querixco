@@ -1,4 +1,4 @@
-import type { CartVariantSelection, SalesResultSort } from "./model";
+import type { CartVariantSelection, SalesResultSort, ResultContext } from "./model";
 import { commerceURL, type StorefrontID } from "./storefronts";
 import {
   EMPTY_CONVERSATION,
@@ -125,6 +125,7 @@ export async function sendLive(
   sessionId?: string,
   cartVariants?: CartVariantSelection,
   salesResultSort?: SalesResultSort,
+  resultContext?: ResultContext,
 ): Promise<LiveReply> {
   const started = performance.now();
   let firstUseful = false;
@@ -160,6 +161,7 @@ export async function sendLive(
     },
     body: JSON.stringify({
       message,
+      ...(resultContext ? { result_context: resultContext } : {}),
       ...(cartVariants ? { cart_variants: cartVariants } : {}),
       ...(salesResultSort ? { sales_result_sort: salesResultSort } : {}),
     }),

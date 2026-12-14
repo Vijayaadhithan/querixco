@@ -7,6 +7,8 @@ export type CommerceEnv = {
 import {
   isCartVariantSelection,
   isSalesResultSort,
+  isResultContext,
+  type ResultContext,
   type CartVariantSelection,
   type Product,
   type SalesResultSort,
@@ -160,6 +162,7 @@ async function messageBody(request: Request): Promise<{
   message: string;
   cart_variants?: CartVariantSelection;
   sales_result_sort?: SalesResultSort;
+  result_context?: ResultContext;
 } | null> {
   if (!request.headers.get("content-type")?.startsWith("application/json")) return null;
   const reader = request.body?.getReader();
@@ -188,12 +191,14 @@ async function messageBody(request: Request): Promise<{
       typeof body.message !== "string" ||
       !body.message.trim() ||
       encoder.encode(body.message).length > 4000 ||
+      (body.result_context !== undefined && !isResultContext(body.result_context)) ||
       (body.cart_variants !== undefined && !isCartVariantSelection(body.cart_variants)) ||
       (body.sales_result_sort !== undefined && !isSalesResultSort(body.sales_result_sort))
     )
       return null;
     return {
       message: body.message,
+      ...(body.result_context ? { result_context: body.result_context } : {}),
       ...(body.cart_variants ? { cart_variants: body.cart_variants } : {}),
       ...(body.sales_result_sort ? { sales_result_sort: body.sales_result_sort } : {}),
     };

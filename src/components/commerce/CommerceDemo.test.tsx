@@ -1017,7 +1017,7 @@ it("clears comparison choices when a new batch replaces the displayed products",
   await act(async () =>
     element.querySelector<HTMLInputElement>(".shop-results .product-compare-choice input")!.click(),
   );
-  expect(element.querySelector(".product-compare-tray")?.textContent).toContain("1 of 2 selected");
+  expect(element.querySelector(".product-compare-tray")?.textContent).toContain("1 of 5 selected");
   await submitText("Show me more");
   expect(element.querySelector(".product-compare-tray")).toBeNull();
   expect(element.querySelectorAll(".shop-results input:checked")).toHaveLength(0);
@@ -1946,4 +1946,46 @@ it("sends a cart correction, resolves the line in chat, and refreshes the cart w
   expect(button("Open cart, 0 items")).toBeTruthy();
   expect(element.querySelector(".shop-results")?.textContent).toContain(alternative.title);
   expect(shop.mock.calls.some(([url]) => url.endsWith("/shop/chat"))).toBe(false);
+});
+
+it("sends the active comparison marks after returning from the table and reports only exhausted photos", async () => {
+  const products = SAMPLE_PRODUCTS.slice(0, 4).map((p, i) => ({
+    ...p,
+    product_id: "amazon:B00000000" + i,
+    image_urls: ["https://example.org/a.jpg", "https://example.org/b.jpg"],
+  }));
+  const preferences = { active_task_id: 1, tasks: [{ id: 1, query: "shirts", filters: {} }] };
+  vi.mocked(client.liveStatus).mockResolvedValue({ available: true, sales_shortlists: true });
+  vi.mocked(client.sendLive)
+    .mockResolvedValueOnce({
+      message_id: 2,
+      reply: "I found shirts.",
+      commerce: { action: "recommend", products, preferences },
+    })
+    .mockResolvedValueOnce({
+      message_id: 4,
+      reply: "Here are the selected options.",
+      commerce: { action: "compare", products: products.slice(0, 3), preferences },
+    });
+  await renderPortal(false);
+  await submitText("Show me shirts");
+  const boxes = element.querySelectorAll<HTMLInputElement>(
+    ".store-turn .product-compare-choice input",
+  );
+  for (const i of [0, 1]) await act(async () => boxes[i].click());
+  await act(async () => button("Compare selected products").click());
+  const dialog = element.querySelector("dialog[open]")!;
+  await act(async () => dialog.dispatchEvent(new Event("cancel", { cancelable: true })));
+  await act(async () => boxes[2].click());
+  expect(boxes[2].checked).toBe(true);
+  const photo = element.querySelector<HTMLImageElement>(".store-turn .commerce-product-image img")!;
+  await act(async () => photo.dispatchEvent(new Event("error")));
+  expect(photo.src).toBe("https://example.org/b.jpg");
+  await act(async () => photo.dispatchEvent(new Event("error")));
+  await submitText("Compare the products I marked");
+  expect(vi.mocked(client.sendLive).mock.calls.at(-1)?.[8]).toEqual({
+    turn_id: 2,
+    marked: products.slice(0, 3).map((p) => p.product_id),
+    failed_images: [products[0].product_id],
+  });
 });

@@ -1,3 +1,4 @@
+export const comparisonLimit = 5;
 export function comparisonChoice(
   productId: string,
   chosen: string[],
@@ -6,11 +7,11 @@ export function comparisonChoice(
   const selected = chosen.includes(productId);
   return {
     selected,
-    disabled: !selected && chosen.length >= 2,
+    disabled: !selected && chosen.length >= comparisonLimit,
     toggle: () =>
       update((current) => {
         if (current.includes(productId)) return current.filter((id) => id !== productId);
-        return current.length < 2 ? [...current, productId] : current;
+        return current.length < comparisonLimit ? [...current, productId] : current;
       }),
   };
 }

@@ -84,6 +84,8 @@ import {
 import {
   isCartVariantSelection,
   isSalesResultSort,
+  isResultContext,
+  type ResultContext,
   type SalesResultSort,
   type CartVariantSelection,
   type Product,
@@ -98,6 +100,7 @@ type Operation = {
   requestText?: string;
   cartVariants?: CartVariantSelection;
   salesResultSort?: SalesResultSort;
+  resultContext?: ResultContext;
 };
 type Pending = Operation & { sessionId?: string; following?: Operation[] };
 type ShoppingTurn = {
@@ -121,6 +124,7 @@ function restorePending(sessionId?: string, storageKey = PENDING_KEY): Pending |
       typeof value.message === "string" &&
       (value.requestText === undefined || typeof value.requestText === "string") &&
       (value.cartVariants === undefined || isCartVariantSelection(value.cartVariants)) &&
+      (value.resultContext === undefined || isResultContext(value.resultContext)) &&
       (value.salesResultSort === undefined || isSalesResultSort(value.salesResultSort)) &&
       (value.following === undefined ||
         (Array.isArray(value.following) &&
@@ -267,7 +271,12 @@ export function CommerceDemo({
   );
   const lastProductResponse = newestFirst.find((message) => message.commerce?.products.length);
   const tasks = state.preferences.tasks;
-  const lastBatch = newestFirst.find(
+  const visibleContext = useRef<ResultContext | null>(null);
+  const resetIndex = newestFirst.findIndex(
+    (m) => m.commerce?.shopping_reset || m.commerce?.intent?.intent === "reset",
+  );
+  const currentTurns = resetIndex < 0 ? newestFirst : newestFirst.slice(0, resetIndex + 1);
+  const lastBatch = currentTurns.find(
     (message) =>
       !message.superseded &&
       (message.commerce?.action === "recommend" || message.commerce?.action === "multi"),
@@ -747,7 +756,11 @@ export function CommerceDemo({
       setElapsed(0);
       setError("");
       if (!retry) setDraft("");
+      const context = visibleContext.current;
       let operation: Pending = retry ?? {
+        ...(context && context.turn_id === lastBatch?.id && isResultContext(context)
+          ? { resultContext: context }
+          : {}),
         message: subject ? `About ${subject.product.title}: ${text}` : text,
         ...(attachedRequest ? { requestText: attachedRequest } : {}),
         ...(cartVariants ? { cartVariants } : {}),
@@ -794,12 +807,14 @@ export function CommerceDemo({
           const signal = controller.current.signal;
           while (true) {
             const sendingKey = operation.key;
-            const salesOptions: [CartVariantSelection?, SalesResultSort?] =
-              operation.salesResultSort
-                ? [operation.cartVariants, operation.salesResultSort]
-                : operation.cartVariants
-                  ? [operation.cartVariants]
-                  : [];
+            const salesOptions: [CartVariantSelection?, SalesResultSort?, ResultContext?] =
+              operation.resultContext
+                ? [operation.cartVariants, operation.salesResultSort, operation.resultContext]
+                : operation.salesResultSort
+                  ? [operation.cartVariants, operation.salesResultSort]
+                  : operation.cartVariants
+                    ? [operation.cartVariants]
+                    : [];
             const result = await sendLive(
               operation.requestText ?? operation.message,
               operation.key,
@@ -904,6 +919,7 @@ export function CommerceDemo({
       pending,
       streamCommerce,
       lastProductResponse,
+      lastBatch,
       mode,
       retryAt,
       state,
@@ -1158,12 +1174,15 @@ export function CommerceDemo({
       salesShortlists &&
       (/\bshortlist\b/.test(normalizedMessage) ||
         shortlistCart ||
+        /\b(?:add|put|place) all (?:the |these |those )?(?:\d+|[a-z]+) (?:items|products|options|results) (?:to|in|into) (?:my |the )?(?:shopping )?cart\b/.test(
+          normalizedMessage,
+        ) ||
         compareAndAct ||
         saveComparison ||
         cartCorrection ||
         priceBasedCartRemoval(message));
     if (persistentShop && !salesAction) {
-      const batches = state.messages.flatMap((message) =>
+      const batches = [...currentTurns].reverse().flatMap((message) =>
         typeof message.id === "number" &&
         message.commerce &&
         !message.superseded &&
@@ -1830,6 +1849,30 @@ export function CommerceDemo({
                                       content={reply.content}
                                       commerce={reply.commerce}
                                       placement="timeline"
+                                      onContext={
+                                        activeBatch && typeof reply.id === "number"
+                                          ? (patch) => {
+                                              const id = reply.id;
+                                              if (typeof id !== "number") return;
+                                              const previous = visibleContext.current;
+                                              const current =
+                                                previous?.turn_id === id
+                                                  ? previous
+                                                  : { turn_id: id, marked: [], failed_images: [] };
+                                              const { photo, ...updates } = patch;
+                                              const failed = new Set(current.failed_images);
+                                              if (photo) {
+                                                if (photo[1]) failed.add(photo[0]);
+                                                else failed.delete(photo[0]);
+                                              }
+                                              visibleContext.current = {
+                                                ...current,
+                                                ...updates,
+                                                failed_images: [...failed],
+                                              };
+                                            }
+                                          : undefined
+                                      }
                                       previousGroups={turn.previousGroups}
                                       sort={activeBatch ? resultSort : "relevance"}
                                       actionable={

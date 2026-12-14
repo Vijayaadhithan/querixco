@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import type { Product } from "@/features/commerce/model";
 import { PortalDialog } from "./PortalDialog";
@@ -18,6 +18,8 @@ export function ProductDialog({
   hideCart = false,
   loadPhotos = false,
   comparisonFor,
+  onView,
+  onPhotoStatus,
   onClose,
   onAsk,
   onSimilar,
@@ -28,6 +30,8 @@ export function ProductDialog({
   disabled?: boolean;
   hideCart?: boolean;
   loadPhotos?: boolean;
+  onPhotoStatus?: (id: string, failed: boolean) => void;
+  onView?: (id: string) => void;
   comparisonFor?: (product: Product) => ProductComparisonChoice;
   onClose: () => void;
   onAsk?: (product: Product) => void;
@@ -38,6 +42,9 @@ export function ProductDialog({
   const [products, setProducts] = useState(preview.products);
   const [detail, setDetail] = useState<Product | null>(comparing ? null : preview.products[0]);
   const pool = preview.pool;
+  useEffect(() => {
+    if (detail) onView?.(detail.product_id);
+  }, [detail, onView]);
 
   function navigation(product: Product, change: (next: Product) => void, excluded: Product[] = []) {
     const available = pool.filter(
@@ -95,6 +102,7 @@ export function ProductDialog({
             <ProductCard
               key={detail.product_id}
               product={detail}
+              onPhotoStatus={onPhotoStatus}
               details
               pinnedActions
               sample={sample}

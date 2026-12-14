@@ -13,7 +13,7 @@ import {
 import { Brand } from "@/components/marketing/Brand";
 import { STOREFRONTS, type StorefrontID, commerceURL } from "@/features/commerce/storefronts";
 import { COLLECTION_PAGE_SIZE, COLLECTIONS, PRICE_PRESETS } from "@/features/commerce/collections";
-import { comparisonChoice } from "@/features/commerce/comparison-selection";
+import { comparisonChoice, comparisonLimit } from "@/features/commerce/comparison-selection";
 import type { Product } from "@/features/commerce/model";
 import { takeStorefrontRequest } from "@/features/commerce/storefront-startup";
 import { ProductCard } from "./ProductCard";
@@ -429,10 +429,12 @@ export function CatalogBrowse({
       )}
       {chosen.length > 0 && (
         <div className="product-compare-tray">
-          <strong>{chosen.length} of 2 selected</strong>
+          <strong>
+            {chosen.length} of {comparisonLimit} selected
+          </strong>
           <button onClick={() => setChosen([])}>Clear selection</button>
           <button
-            disabled={chosen.length !== 2}
+            disabled={chosen.length < 2}
             onClick={() => {
               opener.current = document.activeElement as HTMLElement;
               setComparing(true);
