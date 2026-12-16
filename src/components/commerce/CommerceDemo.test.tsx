@@ -2019,7 +2019,10 @@ it("opens a fresh authorized section search once after a shopper clicks the tran
 
 it("requires review for account changes and deduplicates unverified historical fragrance notes", async () => {
   const { sectionSearch } = await import("@/features/commerce/storefronts");
-  const { listingNotes } = await import("./ProductCard");
+  const { listingNotes } = await import("@/features/commerce/listing-notes");
+  expect(sectionSearch("beauty", "Can we switch to Beauty?")).toBe(true);
+  expect(sectionSearch("beauty", "Could we move over to the Beauty section please")).toBe(true);
+  expect(sectionSearch("beauty", "no beauty products")).toBe(false);
   expect(sectionSearch("beauty", "add these products to my cart")).toBe(false);
   expect(sectionSearch("beauty", "can i have some moisturizers for men...")).toBe(true);
   expect(

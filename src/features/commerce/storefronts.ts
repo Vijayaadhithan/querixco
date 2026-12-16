@@ -56,6 +56,11 @@ export function sectionSearch(section: string, message: string) {
     .trim();
   const item = goal
     .replace(
+      /^(?:(?:can|could) we |let['’]s )?(?:switch|go|move|head|jump|navigate|change)(?: over)? to (?:the )?/,
+      "",
+    )
+    .replace(/ now$/, "")
+    .replace(
       /^(?:no saved tasks )?(?:(?:i need|i want|can i have|can you show|could you show|show|find|give|recommend|switch to|open|browse)(?: me)? )?(?:some |the )?/,
       "",
     )
