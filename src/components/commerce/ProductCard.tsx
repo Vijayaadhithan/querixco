@@ -5,7 +5,7 @@ import {
   catalogImageSources,
 } from "@/features/commerce/storefront-startup";
 import { useShop } from "./ShopContext";
-import { Heart, Check, ImageOff, MessageSquare, ShoppingCart } from "lucide-react";
+import { Heart, Check, Info, ImageOff, MessageSquare, ShoppingCart } from "lucide-react";
 import {
   attributeText,
   demoStockLabel,
@@ -79,6 +79,28 @@ function ProductPhoto({
       }}
     />
   );
+}
+
+export function listingNotes(notes: string[]) {
+  const seen = new Set<string>();
+  return notes.flatMap((line) => {
+    const text = line.trim();
+    // Older chats sometimes quote an entire follow-up alongside its shorter concern.
+    const unknown = text.match(/^For your concern ‘(.+?)’: .*no matching evidence was found\.$/i);
+    const caution =
+      Boolean(unknown) ||
+      /cannot|not (?:verified|confirmed)|unverified|conflict|negat|clarif|caution|does not|do not|no matching|warns against|do[n’']t confirm/i.test(
+        text,
+      );
+    const label =
+      unknown && /fragranc|no smell/i.test(unknown[1])
+        ? "The listing doesn’t confirm a fragrance-free formula."
+        : text;
+    const key = label.toLocaleLowerCase().replace(/\s+/g, " ");
+    if (!key || seen.has(key)) return [];
+    seen.add(key);
+    return [{ label, caution }];
+  });
 }
 
 export function ProductCard({
@@ -166,8 +188,8 @@ export function ProductCard({
   ]
     .filter((field) => product.attributes[field]?.value != null)
     .slice(0, showFacts ? 2 : 0);
-  const reasons = (product.why_recommended ?? []).filter(
-    (reason) => details || !sharedReasons.includes(reason),
+  const reasons = listingNotes(
+    (product.why_recommended ?? []).filter((reason) => details || !sharedReasons.includes(reason)),
   );
   const compare = comparison && (
     <label className="product-compare-choice">
@@ -373,12 +395,16 @@ export function ProductCard({
         )}
         <div className="commerce-reasons">
           {showFacts && reasons.length > 0 && (
-            <strong className="product-match-label">Why it matches</strong>
+            <strong className="product-match-label">Listing details</strong>
           )}
-          {reasons.slice(0, details ? undefined : 2).map((reason) => (
-            <p key={reason}>
-              <Check size={13} aria-hidden="true" />
-              <span>{reason}</span>
+          {reasons.slice(0, details ? undefined : 2).map(({ label, caution }) => (
+            <p key={label}>
+              {caution ? (
+                <Info size={13} aria-label="Unverified or conflicting detail" />
+              ) : (
+                <Check size={13} aria-hidden="true" />
+              )}
+              <span>{label}</span>
             </p>
           ))}
         </div>

@@ -1989,3 +1989,47 @@ it("sends the active comparison marks after returning from the table and reports
     failed_images: [products[0].product_id],
   });
 });
+
+it("opens a fresh authorized section search once after a shopper clicks the transfer", async () => {
+  sessionStorage.setItem(
+    "querix-transfer-beauty",
+    JSON.stringify({
+      owner: testUser.id,
+      message: "can you show some beauty products ?",
+      search: true,
+      expires: Date.now() + 60000,
+    }),
+  );
+  vi.mocked(client.sendLive).mockResolvedValueOnce({
+    message_id: 2,
+    reply: "Beauty",
+    commerce: { action: "recommend", products: [], preferences: { tasks: [] } },
+  });
+  await act(async () =>
+    root.render(
+      <PortalContext.Provider value={{ ...testUser, storefronts: ["clothing", "beauty"] }}>
+        <CommerceDemo storefront="beauty" />
+      </PortalContext.Provider>,
+    ),
+  );
+  expect(client.sendLive).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(client.sendLive).mock.calls[0][0]).toBe("can you show some beauty products ?");
+  expect(sessionStorage.getItem("querix-transfer-beauty")).toBeNull();
+});
+
+it("requires review for account changes and deduplicates unverified historical fragrance notes", async () => {
+  const { sectionSearch } = await import("@/features/commerce/storefronts");
+  const { listingNotes } = await import("./ProductCard");
+  expect(sectionSearch("beauty", "add these products to my cart")).toBe(false);
+  expect(sectionSearch("beauty", "can i have some moisturizers for men...")).toBe(true);
+  expect(
+    listingNotes(
+      ["I hate fragrances", "I hate fragrances and want no smell"].map(
+        (x) =>
+          "For your concern ‘" +
+          x +
+          "’: the available listing fields do not explicitly confirm suitability; no matching evidence was found.",
+      ),
+    ),
+  ).toEqual([{ label: "The listing doesn’t confirm a fragrance-free formula.", caution: true }]);
+});

@@ -10,7 +10,7 @@ import {
   type Group,
   type Product,
 } from "@/features/commerce/model";
-import { STOREFRONTS, isStorefront } from "@/features/commerce/storefronts";
+import { STOREFRONTS, isStorefront, sectionSearch } from "@/features/commerce/storefronts";
 import { Comparison, ComparisonTray, ProductOptions } from "./ProductComparison";
 import { ProductDialog, type ProductPreview } from "./ProductDialog";
 import type { ProductSort } from "@/features/commerce/model";
@@ -360,6 +360,10 @@ export function AssistantResponse({
     return (
       <div className="chat-response-content">
         <p className="chat-prose">{content}</p>
+        {portalUser &&
+          !commerce.handoff.targets.some((t) =>
+            portalUser.storefronts.includes(t.storefront_id),
+          ) && <p>This section isn’t available on your account.</p>}
         <div className="chat-handoffs">
           {commerce.handoff.targets
             .filter(
@@ -379,7 +383,16 @@ export function AssistantResponse({
                   try {
                     sessionStorage.setItem(
                       `querix-transfer-${target.storefront_id}`,
-                      JSON.stringify({ message: target.message, expires: Date.now() + 600_000 }),
+                      JSON.stringify({
+                        message: target.message,
+                        expires: Date.now() + 600_000,
+                        ...(portalUser
+                          ? {
+                              owner: portalUser.id,
+                              search: sectionSearch(target.storefront_id, target.message),
+                            }
+                          : {}),
+                      }),
                     );
                   } catch {
                     event.preventDefault();
@@ -389,7 +402,12 @@ export function AssistantResponse({
                   }
                 }}
               >
-                <strong>Continue in {STOREFRONTS[target.storefront_id].label}</strong>
+                <strong>
+                  {portalUser && sectionSearch(target.storefront_id, target.message)
+                    ? "Search in"
+                    : "Continue in"}{" "}
+                  {STOREFRONTS[target.storefront_id].label}
+                </strong>
                 <span>{target.message}</span>
               </a>
             ))}

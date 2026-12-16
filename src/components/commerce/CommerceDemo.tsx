@@ -1,3 +1,4 @@
+import { sectionSearch } from "@/features/commerce/storefronts";
 import { usePortalUser } from "@/features/commerce/portal-context";
 import {
   useCallback,
@@ -214,6 +215,7 @@ export function CommerceDemo({
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(true);
   const [catalog, setCatalog] = useState<CatalogSummary | null>(null);
+  const [incoming, setIncoming] = useState<string>();
   const [initialized, setInitialized] = useState(false);
   const [error, setError] = useState("");
   const [storageNote, setStorageNote] = useState("");
@@ -501,6 +503,7 @@ export function CommerceDemo({
   useEffect(() => {
     let disposed = false;
     async function initialize() {
+      let requestedSearch: string | undefined;
       try {
         const status = await liveStatus(storefront);
         if (disposed) return;
@@ -515,11 +518,28 @@ export function CommerceDemo({
             const transfer = JSON.parse(
               sessionStorage.getItem(`querix-transfer-${storefront}`) ?? "null",
             );
-            if (transfer && typeof transfer.message === "string" && transfer.expires > Date.now()) {
-              setDraft(transfer.message);
-              setStorageNote(
-                "Request from another section. Review it below, then send when ready.",
-              );
+            if (
+              transfer &&
+              typeof transfer.message === "string" &&
+              transfer.expires > Date.now() &&
+              (!transfer.owner || transfer.owner === portalUser?.id)
+            ) {
+              setCatalogView(false);
+              setWorkspaceView("chat");
+              if (
+                transfer.search === true &&
+                transfer.owner &&
+                portalUser?.storefronts.includes(storefront) &&
+                sectionSearch(storefront, transfer.message) &&
+                !sessionStorage.getItem(pendingKey)
+              ) {
+                requestedSearch = transfer.message;
+              } else {
+                setDraft(transfer.message);
+                setStorageNote(
+                  "Request from another section. Review it below, then send when ready.",
+                );
+              }
               sessionStorage.removeItem(`querix-transfer-${storefront}`);
             }
           } catch {
@@ -548,8 +568,18 @@ export function CommerceDemo({
             .catch(() => {
               // The overview count is optional to both browsing and the assistant.
             });
-          const restored = await connectLive(storefront);
+          let restored = await connectLive(storefront);
           if (disposed) return;
+          if (requestedSearch && storefront) {
+            if (restored.conversationId || restored.messages.length) {
+              await newLive(storefront);
+              if (disposed) return;
+              restored = await connectLive(storefront);
+              if (disposed) return;
+            }
+            if (!restored.messages.length && restored.sessionId) setIncoming(requestedSearch);
+            else setDraft(requestedSearch);
+          }
           if (storefront) {
             const latestPrompt = [...restored.messages]
               .reverse()
@@ -577,7 +607,7 @@ export function CommerceDemo({
     return () => {
       disposed = true;
     };
-  }, [storefront, pendingKey]);
+  }, [storefront, pendingKey, portalUser]);
   useLayoutEffect(() => {
     const el = thread.current;
     if (!el || (storefront && workspaceView !== "chat") || !followTail.current) return;
@@ -939,6 +969,11 @@ export function CommerceDemo({
       loadBasket,
     ],
   );
+  useEffect(() => {
+    if (!initialized || !incoming || busy || !state.sessionId || pending || lock.current) return;
+    setIncoming(undefined);
+    void send(incoming);
+  }, [initialized, incoming, busy, state.sessionId, pending, send]);
   const acceptingFollowups = busy && Boolean(pending);
   const composerDisabled =
     ((busy || Boolean(pending)) && !acceptingFollowups) || (mode === "live" && !state.sessionId);

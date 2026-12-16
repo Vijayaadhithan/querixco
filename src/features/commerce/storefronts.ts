@@ -44,3 +44,28 @@ export function isStorefront(value: unknown): value is StorefrontID {
 export function commerceURL(path: string, storefront?: StorefrontID) {
   return `/api/commerce/${path}${storefront ? `${path.includes("?") ? "&" : "?"}storefront=${storefront}` : ""}`;
 }
+
+// Only read-only, self-contained searches can be submitted by clicking a handoff.
+// Preserve review for compound requests, references, or anything transactional.
+export function sectionSearch(section: string, message: string) {
+  const goal = message
+    .toLowerCase()
+    .trim()
+    .replace(/[.!?,]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const item = goal
+    .replace(
+      /^(?:no saved tasks )?(?:(?:i need|i want|can i have|can you show|could you show|show|find|give|recommend|switch to|open|browse)(?: me)? )?(?:some |the )?/,
+      "",
+    )
+    .replace(/ (?:all fresh|please)$/, "");
+  const targets: Record<string, RegExp> = {
+    beauty:
+      /^(?:beauty(?: products?| section| department)?|(?:men['’]?s )?(?:moisturi[sz]ers?|shampoos?|face creams?|sunscreens?)(?: for (?:men|women))?)$/,
+    clothing: /^(?:clothing|shirts?|socks?|dresses|jackets?)$/,
+    footwear: /^(?:footwear|shoes?|boots?|sneakers?)$/,
+    fashion: /^(?:fashion accessories|handbags?|watches)$/,
+  };
+  return isStorefront(section) && targets[section].test(item);
+}
