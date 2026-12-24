@@ -7,14 +7,25 @@ export function InternalAnalyticsShell({
   username,
   current,
   children,
+  view,
+  onViewChange,
 }: {
   company?: string;
   username: string;
   current: "companies" | "dashboard" | "queries";
   children: ReactNode;
+  view?: string;
+  onViewChange?: (view: string) => void;
 }) {
   return (
-    <PortalShell audience="internal" company={company} username={username} current={current}>
+    <PortalShell
+      audience="internal"
+      company={company}
+      username={username}
+      current={current}
+      view={view}
+      onViewChange={onViewChange}
+    >
       {children}
     </PortalShell>
   );

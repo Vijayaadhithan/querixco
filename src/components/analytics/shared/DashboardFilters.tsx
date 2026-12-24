@@ -1,3 +1,4 @@
+import { ChoiceFilter } from "./ChoiceFilter";
 import { useState } from "react";
 import { LoaderCircle, SlidersHorizontal, X } from "lucide-react";
 import { humanizeKey } from "@/features/analytics/lib/format";
@@ -170,26 +171,19 @@ function AdvancedFilters({
     label: string,
     options: Array<{ value: string; label: string }>,
   ) {
-    const list =
-      options.some((o) => o.value === draft[key]) || !draft[key]
-        ? options
-        : [...options, { value: draft[key], label: draft[key] }];
     return (
-      <label key={key}>
-        {label}
-        <select
-          id={`${audience}-dashboard-${key === "cityId" ? "city" : key === "executionPath" ? "path" : key}`}
-          value={draft[key]}
-          onChange={(e) => update(key, e.target.value)}
-        >
-          <option value="">All</option>
-          {list.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-      </label>
+      <ChoiceFilter
+        key={key}
+        id={
+          audience +
+          "-dashboard-" +
+          (key === "cityId" ? "city" : key === "executionPath" ? "path" : key)
+        }
+        label={label}
+        value={draft[key]}
+        options={options}
+        onChange={(next) => update(key, next)}
+      />
     );
   }
   const options = (items: string[]) => items.map((value) => ({ value, label: humanizeKey(value) }));
@@ -222,7 +216,11 @@ function AdvancedFilters({
           "City",
           available.city_options.map((city) => ({ value: String(city.id), label: city.label })),
         )}
-        {select("category", "Category", options(available.categories))}
+        {select(
+          "category",
+          "Category",
+          available.categories.map((value) => ({ value, label: value })),
+        )}
         {select("language", "Language", options(available.languages))}
         {select("adType", "Listing type", options(available.ad_types))}
         {audience === "internal" && (

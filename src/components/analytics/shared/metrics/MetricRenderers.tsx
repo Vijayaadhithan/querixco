@@ -1,4 +1,6 @@
-import { Component, type ErrorInfo, type ReactNode } from "react";
+import { Distribution } from "../Distribution";
+import { ActivityGraph } from "../ActivityGraph";
+import { useState, Component, type ErrorInfo, type ReactNode } from "react";
 
 import { formatMetricValue, humanizeKey } from "@/features/analytics/lib/format";
 import type { MetricPayload } from "@/features/analytics/model/types";
@@ -33,7 +35,7 @@ function StatMetric({ metric }: { metric: MetricPayload; title: string }) {
       </p>
       {rest.length > 0 && (
         <dl className="mt-5 grid gap-3 border-t border-workspace-line pt-4">
-          {rest.slice(0, 4).map(([key, value]) => (
+          {rest.map(([key, value]) => (
             <div key={key} className="flex items-start justify-between gap-4 text-sm">
               <dt className="text-workspace-muted">{humanizeKey(key)}</dt>
               <dd className="text-right font-medium text-workspace-ink">
@@ -51,25 +53,109 @@ function labelsAndValues(metric: MetricPayload): { labels: string[]; values: num
   if (!Array.isArray(metric.labels) || !Array.isArray(metric.values)) return null;
   const labels = metric.labels.map(String);
   const values = metric.values.map(Number);
-  if (!labels.length || !values.length || values.some((value) => !Number.isFinite(value))) {
+  if (
+    labels.length !== values.length ||
+    !labels.length ||
+    !values.length ||
+    values.some((value) => !Number.isFinite(value))
+  ) {
     return null;
   }
   return { labels, values };
 }
 
+function ShowAll({
+  expanded,
+  toggle,
+  count,
+  limit,
+}: {
+  expanded: boolean;
+  toggle: () => void;
+  count: number;
+  limit: number;
+}) {
+  return count > limit ? (
+    <button className="analytics-secondary-link" aria-expanded={expanded} onClick={toggle}>
+      {expanded ? "Show fewer" : "View all " + count}
+    </button>
+  ) : null;
+}
 function BarMetric({ metric, title }: { metric: MetricPayload; title: string }) {
+  const [expanded, setExpanded] = useState(false);
   const data = labelsAndValues(metric);
-  if (!data) return <GenericMetric metric={metric} title={title} />;
-  const max = Math.max(...data.values.map(Math.abs), 1);
+  if (Array.isArray(metric.labels) && !metric.labels.length) return <MetricEmpty />;
+  if (!data) {
+    if (Array.isArray(metric.data)) return <TableMetric metric={metric} title={title} />;
+    if (isObject(metric.data) && Object.values(metric.data).some(isObject))
+      return <ComparisonTableMetric metric={metric} title={title} />;
+    return <GenericMetric metric={metric} title={title} />;
+  }
+  if (metric.chart_type === "line" && data.values.every((v) => v >= 0)) {
+    const series = [{ name: "Value", values: data.values }];
+    return (
+      <>
+        <ActivityGraph
+          report
+          counts={series}
+          graph={{
+            title: "Trend",
+            chart_type: "line",
+            granularity: "day",
+            timezone: "UTC",
+            ...data,
+            series,
+          }}
+        />
+        {typeof metric.note === "string" && <p className="analytics-small-note">{metric.note}</p>}
+      </>
+    );
+  }
+  if (
+    (metric.chart_type === "doughnut" || metric.chart_type === "stacked_bar") &&
+    data.labels.length <= 6 &&
+    data.values.every((v) => v >= 0)
+  ) {
+    const items = data.labels.map((label, i) => ({
+      label: humanizeKey(label),
+      value: data.values[i],
+    }));
+    if (metric.chart_type === "doughnut")
+      return (
+        <>
+          <Distribution items={items} caption="Total" />
+          {typeof metric.note === "string" && <p className="analytics-small-note">{metric.note}</p>}
+        </>
+      );
+    const sum = data.values.reduce((a, b) => a + b, 0);
+    if (!sum) return <MetricEmpty />;
+    return (
+      <div className="analytics-stacked">
+        <div>
+          {items.map((item, i) => (
+            <span key={i} style={{ width: (item.value / sum) * 100 + "%" }} />
+          ))}
+        </div>
+        {items.map((item, i) => (
+          <p key={i}>
+            <i />
+            {item.label}
+            <strong>{formatMetricValue(item.value)}</strong>
+          </p>
+        ))}
+      </div>
+    );
+  }
+  const max = data.values.reduce((a, v) => Math.max(a, Math.abs(v)), 1);
 
   return (
     <div className="mt-5 space-y-3">
-      {data.labels.slice(0, 12).map((label, index) => {
+      {data.labels.slice(0, expanded ? undefined : 6).map((label, index) => {
         const value = data.values[index] ?? 0;
         return (
           <div key={`${label}-${index}`}>
             <div className="mb-1.5 flex items-start justify-between gap-3 text-xs">
-              <span className="min-w-0 truncate text-workspace-body">{label}</span>
+              <span className="min-w-0 break-words text-workspace-body">{label}</span>
               <span className="shrink-0 font-medium text-workspace-ink">
                 {formatMetricValue(value)}
               </span>
@@ -77,13 +163,19 @@ function BarMetric({ metric, title }: { metric: MetricPayload; title: string }) 
             <div className="h-2 overflow-hidden rounded-full bg-workspace-wash">
               <div
                 className="qx-metric-bar h-full rounded-full bg-workspace-blue"
-                style={{ width: `${Math.max(2, (Math.abs(value) / max) * 100)}%` }}
+                style={{ width: `${(Math.abs(value) / max) * 100}%` }}
                 aria-hidden="true"
               />
             </div>
           </div>
         );
       })}
+      <ShowAll
+        expanded={expanded}
+        toggle={() => setExpanded(!expanded)}
+        count={data.labels.length}
+        limit={6}
+      />
       <table className="sr-only">
         <caption>{title}</caption>
         <thead>
@@ -109,12 +201,13 @@ function BarMetric({ metric, title }: { metric: MetricPayload; title: string }) 
 }
 
 function ListMetric({ metric, title }: { metric: MetricPayload; title: string }) {
+  const [expanded, setExpanded] = useState(false);
   const list = Object.values(metric).find(Array.isArray);
   if (!list?.length) return <GenericMetric metric={metric} title={title} />;
 
   return (
     <ol className="mt-5 space-y-2">
-      {list.slice(0, 12).map((item, index) => (
+      {list.slice(0, expanded ? undefined : 8).map((item, index) => (
         <li
           key={index}
           className="flex gap-3 rounded-md border border-workspace-line bg-workspace-surface px-3 py-2.5 text-sm"
@@ -125,6 +218,16 @@ function ListMetric({ metric, title }: { metric: MetricPayload; title: string })
           </span>
         </li>
       ))}
+      {list.length > 8 && (
+        <li>
+          <ShowAll
+            expanded={expanded}
+            toggle={() => setExpanded(!expanded)}
+            count={list.length}
+            limit={8}
+          />
+        </li>
+      )}
     </ol>
   );
 }
@@ -180,10 +283,41 @@ function ComparisonTableMetric({ metric, title }: { metric: MetricPayload; title
   );
 }
 
+function MultipleTables({ metric, title }: { metric: MetricPayload; title: string }) {
+  const groups = Object.entries(metric).filter(([, value]) => Array.isArray(value));
+  if (!groups.length) return <TableMetric metric={metric} title={title} />;
+  return (
+    <>
+      {groups.map(([name, data]) => (
+        <section className="mt-5" key={name}>
+          <h4>{humanizeKey(name)}</h4>
+          <TableMetric title={humanizeKey(name)} metric={{ data }} />
+        </section>
+      ))}
+    </>
+  );
+}
 function TableMetric({ metric, title }: { metric: MetricPayload; title: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const [sort, setSort] = useState({ column: "", desc: false });
   if (!Array.isArray(metric.data)) return <GenericMetric metric={metric} title={title} />;
   const rows = metric.data.filter(isObject);
   if (!rows.length) return <MetricEmpty />;
+  const listingTypes = rows.every(
+    (row) => typeof row.ad_type === "string" && typeof row.searches === "number",
+  );
+  const maximum = listingTypes ? Math.max(1, ...rows.map((row) => Number(row.searches))) : 1;
+  if (sort.column)
+    rows.sort((a, b) => {
+      const x = a[sort.column],
+        y = b[sort.column];
+      return (
+        (sort.desc ? -1 : 1) *
+        (typeof x === "number" && typeof y === "number"
+          ? x - y
+          : String(x ?? "").localeCompare(String(y ?? ""), undefined, { numeric: true }))
+      );
+    });
   const columns = Array.from(
     new Set(rows.flatMap((row) => Object.keys(row).filter((key) => isPrimitive(row[key])))),
   );
@@ -196,18 +330,43 @@ function TableMetric({ metric, title }: { metric: MetricPayload; title: string }
           <thead>
             <tr className="border-b border-workspace-line text-xs uppercase tracking-wide text-workspace-muted">
               {columns.map((column) => (
-                <th key={column} scope="col" className="pb-3 pr-5 font-medium">
-                  {humanizeKey(column)}
+                <th
+                  key={column}
+                  scope="col"
+                  aria-sort={
+                    sort.column === column ? (sort.desc ? "descending" : "ascending") : "none"
+                  }
+                  className="pb-3 pr-5 font-medium"
+                >
+                  <button
+                    onClick={() =>
+                      setSort({
+                        column,
+                        desc:
+                          column === sort.column ? !sort.desc : typeof rows[0][column] === "number",
+                      })
+                    }
+                  >
+                    {humanizeKey(column)} {sort.column === column ? (sort.desc ? "↓" : "↑") : "↕"}
+                  </button>
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {rows.slice(0, 20).map((row, index) => (
+            {rows.slice(0, expanded ? undefined : 8).map((row, index) => (
               <tr key={index} className="border-b border-workspace-line last:border-0">
                 {columns.map((column) => (
                   <td key={column} className="py-3 pr-5 text-workspace-ink">
                     {tableCellValue(row[column], column)}
+                    {listingTypes && column === "searches" && (
+                      <div aria-hidden="true" className="mt-1 h-1.5 rounded-full bg-workspace-wash">
+                        <div
+                          className="h-full rounded-full bg-workspace-blue"
+                          style={{ width: (Number(row[column]) / maximum) * 100 + "%" }}
+                        />
+                      </div>
+                    )}
                   </td>
                 ))}
               </tr>
@@ -215,6 +374,12 @@ function TableMetric({ metric, title }: { metric: MetricPayload; title: string }
           </tbody>
         </table>
       </div>
+      <ShowAll
+        expanded={expanded}
+        toggle={() => setExpanded(!expanded)}
+        count={rows.length}
+        limit={8}
+      />
       {typeof metric.note === "string" && metric.note && (
         <p className="mt-3 text-xs leading-5 text-workspace-muted">{metric.note}</p>
       )}
@@ -224,7 +389,7 @@ function TableMetric({ metric, title }: { metric: MetricPayload; title: string }
 
 function ClassificationCoverageMetric({ metric, title }: { metric: MetricPayload; title: string }) {
   const coverage = finiteNumber(metric.coverage_rate) ?? 0;
-  const percent = Math.max(0, Math.min(100, coverage <= 1 ? coverage * 100 : coverage));
+  const percent = Math.max(0, Math.min(100, coverage));
   const rows = Array.isArray(metric.top_unclassified)
     ? metric.top_unclassified.filter(isObject)
     : [];
@@ -276,7 +441,7 @@ function ClassificationCoverageMetric({ metric, title }: { metric: MetricPayload
             Common unmatched searches
           </p>
           <ol className="mt-3 space-y-2">
-            {rows.slice(0, 8).map((row, index) => (
+            {rows.map((row, index) => (
               <li key={index} className="flex items-start justify-between gap-4 text-sm">
                 <span className="min-w-0 break-words text-workspace-body">
                   {formatMetricValue(row.query)}
@@ -315,7 +480,7 @@ function GenericMetric({ metric, title }: { metric: MetricPayload; title: string
           </tr>
         </thead>
         <tbody>
-          {entries.slice(0, 16).map(([key, value]) => (
+          {entries.map(([key, value]) => (
             <tr key={key} className="border-b border-workspace-line last:border-0">
               <th scope="row" className="py-2.5 pr-4 font-normal text-workspace-muted">
                 {humanizeKey(key)}
@@ -385,7 +550,7 @@ const metricRenderers: Record<string, MetricRenderer> = {
   line: BarMetric,
   list: ListMetric,
   table: TableMetric,
-  tables: TableMetric,
+  tables: MultipleTables,
   classification_coverage: ClassificationCoverageMetric,
   comparison_table: ComparisonTableMetric,
 };

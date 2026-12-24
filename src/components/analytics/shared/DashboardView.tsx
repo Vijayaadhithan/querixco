@@ -5,8 +5,8 @@ import { DashboardFilters } from "./DashboardFilters";
 import { DashboardModule } from "./DashboardModule";
 import { SnapshotBadge } from "./SnapshotBadge";
 import { CompanyBusinessOverview } from "@/components/analytics/company/CompanyBusinessOverview";
-import { formatCompanyName, formatDateTime, humanizeKey } from "@/features/analytics/lib/format";
-import { queryDrilldown } from "@/features/analytics/lib/navigation";
+import { formatDateTime, humanizeKey } from "@/features/analytics/lib/format";
+import { dashboardViews, queryDrilldown } from "@/features/analytics/lib/navigation";
 import type {
   AnalyticsDashboard,
   AnalyticsModule,
@@ -43,29 +43,21 @@ export function DashboardView({
   onFiltersChange,
   onFiltersReset,
 }: Props) {
+  const [reportsOpen, setReportsOpen] = useState(false);
   const internal = audience === "internal";
-  const catalog = view === "catalog";
-  const tabs = internal
-    ? [
-        ["overview", "Overview"],
-        ["activity", "Activity breakdowns"],
-        ["performance", "Performance & usage"],
-      ]
-    : [
-        ["overview", "Overview"],
-        ["activity", "Search insights"],
-        ["catalog", "Catalog & reports"],
-      ];
+  const catalog = view === "catalog" || view === "marketplace";
+  const title = Object.entries(dashboardViews(audience)).find(([id]) => id === view)?.[1];
   const drill = queryDrilldown(dashboard, company, audience, currentHref);
   const queryHref = (
     outcome?: QueryOutcome,
     interval?: { from: string; to: string },
     phrase?: string,
+    textOnly = false,
   ) =>
     stale
       ? undefined
       : queryDrilldown(dashboard, company, audience, currentHref, outcome, {
-          textSearchMetric: !internal,
+          textSearchMetric: !internal && (textOnly || Boolean(phrase)),
           interval,
           phrase,
         }).href;
@@ -74,27 +66,19 @@ export function DashboardView({
     <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
       <header className="analytics-page-heading">
         <div>
-          <h1>{formatCompanyName(company)}</h1>
+          <h1>{title}</h1>
           <p>
-            {internal
-              ? "Understand request outcomes and investigate performance."
-              : "See what customers search for and where discovery falls short."}
+            {catalog
+              ? "Latest company snapshot · Activity filters don’t apply here."
+              : internal
+                ? "Monitor requests, response times and provider activity."
+                : view === "activity"
+                  ? "Explore demand by category, location and listing type."
+                  : "See how often customers find results."}
           </p>
         </div>
         <SnapshotBadge snapshot={dashboard.snapshot} status={status} />
-        {internal && (
-          <a href="/internal/analytics" className="analytics-secondary-link">
-            Switch company <ArrowRight size={15} />
-          </a>
-        )}
       </header>
-      <nav className="analytics-view-tabs" aria-label="Dashboard sections">
-        {tabs.map(([id, label]) => (
-          <button key={id} aria-pressed={view === id} onClick={() => onViewChange(id)}>
-            {label}
-          </button>
-        ))}
-      </nav>
       {!catalog && (
         <DashboardFilters
           audience={audience}
@@ -133,17 +117,16 @@ export function DashboardView({
           </p>
         </div>
       )}
-      {catalog ? (
-        <>
-          <div className="analytics-selection-notice">
-            <strong>Latest company snapshot</strong>
-            <p>These company-wide reports are independent of activity dates and filters.</p>
-          </div>
-          {dashboard.business_overview && (
-            <CompanyBusinessOverview overview={dashboard.business_overview} />
-          )}
-          <SnapshotReports dashboard={dashboard} />
-        </>
+      {view === "marketplace" ? (
+        dashboard.business_overview ? (
+          <CompanyBusinessOverview overview={dashboard.business_overview} />
+        ) : (
+          <p className="analytics-selection-notice">
+            Marketplace totals are unavailable for this snapshot.
+          </p>
+        )
+      ) : view === "catalog" ? (
+        <SnapshotReports dashboard={dashboard} />
       ) : (
         <>
           <DashboardActivityOverview
@@ -159,48 +142,36 @@ export function DashboardView({
             }
             queryHref={queryHref}
           />
-          {view === "overview" && (
-            <div className="analytics-overview-actions">
-              {queryHref("zero_result") && (
-                <a href={queryHref("zero_result")}>
-                  Review {internal ? "requests" : "searches"} without results{" "}
-                  <ArrowRight size={15} />
-                </a>
-              )}
-              {internal && queryHref("failure") && (
-                <a href={queryHref("failure")}>
-                  Investigate failed requests <ArrowRight size={15} />
-                </a>
-              )}
-              <button onClick={() => onViewChange("activity")}>
-                Explore activity breakdowns <ArrowRight size={15} />
-              </button>
-            </div>
-          )}
           {!stale && drill.reason && <p className="analytics-small-note">{drill.reason}</p>}
-          {!stale && drill.href && view !== "overview" && (
-            <a className="analytics-secondary-link" href={drill.href}>
-              Open matching {internal ? "requests" : "search history"}
-              <ArrowRight size={15} />
-            </a>
-          )}
-          {!internal && view === "activity" && dashboard.filtered_insights && (
-            <div className="mt-8">
-              <DashboardModule
-                title="Customer demand"
-                metrics={dashboard.filtered_insights}
-                eyebrow="For the selected activity"
-              />
-            </div>
-          )}
-          {internal && view === "performance" && (
-            <details className="analytics-snapshot-reports">
+          <div className="analytics-overview-actions">
+            {view === "overview" && (
+              <button
+                onClick={() => {
+                  onViewChange("activity");
+                  window.scrollTo(0, 0);
+                }}
+              >
+                {internal ? "Explore activity breakdowns" : "Explore search insights"}
+                <ArrowRight size={15} />
+              </button>
+            )}
+            {!stale && drill.href && (
+              <a href={drill.href}>
+                Open matching {internal ? "requests" : "history"}
+                <ArrowRight size={15} />
+              </a>
+            )}
+          </div>
+          {internal && (view === "performance" || view === "usage") && (
+            <details
+              className="analytics-snapshot-reports"
+              onToggle={(event) => setReportsOpen(event.currentTarget.open)}
+            >
               <summary>Additional operational reports · latest snapshot</summary>
               <p className="analytics-small-note">
-                These reports use the latest completed snapshot and may have a different reporting
-                window from activity filters.
+                These reports are independent of activity filters.
               </p>
-              <SnapshotReports dashboard={dashboard} />
+              {reportsOpen && <SnapshotReports dashboard={dashboard} />}
             </details>
           )}
         </>
@@ -240,18 +211,21 @@ function SnapshotReports({ dashboard }: { dashboard: AnalyticsDashboard }) {
     <section className="mt-8">
       {active ? (
         <>
-          <label className="analytics-report-picker">
-            Report
-            <select value={active.id} onChange={(e) => setSelected(e.target.value)}>
-              {reports.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="analytics-reports" role="group" aria-label="Select report">
+            {reports.map((item) => (
+              <button
+                key={item.id}
+                aria-pressed={active.id === item.id}
+                onClick={() => setSelected(item.id)}
+              >
+                {item.label} <span>{Object.keys(item.metrics).length}</span>
+              </button>
+            ))}
+          </div>
           <DashboardModule
+            key={active.id}
             title={active.label}
+            eyebrow="Latest snapshot"
             metrics={active.metrics}
             definitions={dashboard.metadata.metric_definitions}
           />

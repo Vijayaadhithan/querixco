@@ -1,5 +1,10 @@
 import { useLocation, useRouter } from "@tanstack/react-router";
-import { dashboardFiltersFromSearch, filterSearch, queryFiltersFromSearch } from "./navigation";
+import {
+  dashboardViews,
+  dashboardFiltersFromSearch,
+  filterSearch,
+  queryFiltersFromSearch,
+} from "./navigation";
 import type { AnalyticsAudience, DashboardFilterValue, QueryFilters } from "../model/types";
 
 export function useAnalyticsLocation(audience: AnalyticsAudience) {
@@ -12,10 +17,7 @@ export function useAnalyticsLocation(audience: AnalyticsAudience) {
     else router.history.push(href);
   }
   const requestedView = new URLSearchParams(search).get("view") ?? "overview";
-  const views =
-    audience === "company"
-      ? ["overview", "activity", "catalog"]
-      : ["overview", "activity", "performance"];
+  const views = Object.keys(dashboardViews(audience));
   return {
     search,
     href: `${location.pathname}${search}`,

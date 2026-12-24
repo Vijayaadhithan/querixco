@@ -35,8 +35,8 @@ export function formatMetricValue(value: unknown, key = ""): string {
   }
   if (typeof value !== "number" || !Number.isFinite(value)) return String(value);
 
-  if (/percent|percentage|rate|share|ratio/i.test(key)) {
-    const percent = Math.abs(value) <= 1 ? value * 100 : value;
+  if (/percent|percentage|rate|share|ratio|coverage_fraction/i.test(key)) {
+    const percent = key === "coverage_fraction" ? value * 100 : value;
     return `${numberFormatter.format(percent)}%`;
   }
 

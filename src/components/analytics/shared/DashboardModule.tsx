@@ -12,7 +12,7 @@ type DashboardModuleProps = {
 export function DashboardModule({
   title,
   metrics,
-  eyebrow = "Analytics module",
+  eyebrow = "Latest report",
   definitions = {},
 }: DashboardModuleProps) {
   const entries = Object.entries(metrics);
@@ -35,7 +35,7 @@ export function DashboardModule({
       </div>
 
       {entries.length ? (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-4 md:grid-cols-2">
           {entries.map(([metricId, metric]) => {
             const metricTitle = metric.title || humanizeKey(metricId);
             const definition = definitions[metricId];
@@ -43,17 +43,21 @@ export function DashboardModule({
               <article
                 key={metricId}
                 className={`min-w-0 rounded-lg border border-workspace-line bg-workspace-surface p-5 shadow-sm ${
-                  metric.chart_type === "comparison_table" ? "md:col-span-2 xl:col-span-3" : ""
+                  [
+                    "table",
+                    "tables",
+                    "comparison_table",
+                    "line",
+                    "grouped_bar",
+                    "stacked_bar",
+                  ].includes(metric.chart_type ?? "")
+                    ? "md:col-span-2"
+                    : ""
                 }`}
               >
                 <h3 className="text-base font-semibold text-workspace-ink">
                   {definition?.question || metricTitle}
                 </h3>
-                {definition?.description && (
-                  <p className="mt-1 text-xs leading-5 text-workspace-muted">
-                    {definition.description}
-                  </p>
-                )}
                 {definition?.available === false ? (
                   <p className="mt-4 rounded-md border border-dashed border-workspace-warning-line p-4 text-sm text-workspace-warning">
                     {definition.unavailable_reason || "Required source data is unavailable."}
@@ -62,10 +66,11 @@ export function DashboardModule({
                   <MetricCardContent metric={metric} title={metricTitle} />
                 )}
                 {definition && (
-                  <p className="mt-4 border-t border-workspace-line pt-3 text-[11px] text-workspace-muted">
-                    Sources: {definition.sources.join(", ").replaceAll("_", " ")} · Latest completed
-                    snapshot
-                  </p>
+                  <details className="analytics-definition">
+                    <summary>About this metric</summary>
+                    <p>{definition.description}</p>
+                    <p>Sources · {definition.sources?.join(", ").replaceAll("_", " ")}</p>
+                  </details>
                 )}
               </article>
             );

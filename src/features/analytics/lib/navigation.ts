@@ -121,6 +121,21 @@ export function filterSearch(filters: object, search = "") {
 function dashboardPath(company: string, audience: AnalyticsAudience) {
   return `${audience === "internal" ? "/internal" : ""}/analytics/${encodeURIComponent(company)}`;
 }
+export function dashboardViews(audience: AnalyticsAudience) {
+  return audience === "company"
+    ? {
+        overview: "Overview",
+        activity: "Search insights",
+        marketplace: "Marketplace",
+        catalog: "Reports",
+      }
+    : {
+        overview: "Overview",
+        activity: "Activity breakdowns",
+        performance: "Performance",
+        usage: "AI usage",
+      };
+}
 export function safeDashboardReturn(search: string, company: string, audience: AnalyticsAudience) {
   const base = dashboardPath(company, audience);
   const candidate = new URLSearchParams(search).get("back");
@@ -132,11 +147,7 @@ export function safeDashboardReturn(search: string, company: string, audience: A
       filterSearch(dashboardFiltersFromSearch(url.search, audience)),
     );
     const view = url.searchParams.get("view");
-    if (
-      view &&
-      ["overview", "activity", audience === "company" ? "catalog" : "performance"].includes(view)
-    )
-      params.set("view", view);
+    if (view && Object.hasOwn(dashboardViews(audience), view)) params.set("view", view);
     return `${base}?${params}`;
   } catch {
     return base;

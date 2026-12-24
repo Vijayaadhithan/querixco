@@ -179,6 +179,11 @@ type DashboardBreakdowns = Record<string, MetricPayload>;
 
 type CompanyDashboardOverview = {
   summary: {
+    all_requests?: number;
+    browse_requests?: number;
+    browse_fulfilled?: number;
+    browse_zero_results?: number;
+    browse_failures?: number;
     searches: number;
     fulfilled: number;
     zero_results: number;

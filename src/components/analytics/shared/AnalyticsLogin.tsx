@@ -91,7 +91,7 @@ export function AnalyticsLogin(props: AnalyticsLoginProps) {
       <div className="qx-auth-form">
         <section>
           <a className="qx-auth-brand-mobile" href="/" aria-label="Querix AI home">
-            <Brand light />
+            <Brand />
           </a>
           <div className="mt-8">
             <div className="mb-5 inline-flex h-11 w-11 items-center justify-center rounded-lg bg-workspace-tint text-workspace-blue">

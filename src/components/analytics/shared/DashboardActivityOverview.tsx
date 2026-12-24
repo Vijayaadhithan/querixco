@@ -1,6 +1,6 @@
-import type { ReactNode } from "react";
+import { CompanyActivity } from "../company/CompanyActivity";
 import { ActivityGraph } from "./ActivityGraph";
-import { Activity, ArrowUpRight, CheckCircle2, CircleX, Clock3, SearchX } from "lucide-react";
+import { Activity, ArrowUpRight, CircleX, Clock3, SearchX } from "lucide-react";
 import { DashboardModule } from "./DashboardModule";
 import { formatMetricValue, humanizeKey } from "@/features/analytics/lib/format";
 import type {
@@ -10,10 +10,11 @@ import type {
   InternalDashboardOverview,
   QueryOutcome,
 } from "@/features/analytics/model/types";
-type HistoryLink = (
+export type HistoryLink = (
   outcome?: QueryOutcome,
   interval?: { from: string; to: string },
   phrase?: string,
+  textOnly?: boolean,
 ) => string | undefined;
 export function DashboardActivityOverview({
   dashboard,
@@ -30,6 +31,12 @@ export function DashboardActivityOverview({
 }) {
   const internal = audience === "internal";
   const summary = dashboard.filtered_overview.summary;
+  if (!internal && "searches" in summary)
+    return (
+      <CompanyActivity dashboard={dashboard} summary={summary} mode={mode} queryHref={queryHref} />
+    );
+  if (!internal || !("requests" in summary))
+    return <p role="alert">Activity summary unavailable.</p>;
   const operational = dashboard.filtered_overview as InternalDashboardOverview;
   const cards: {
     label: string;
@@ -39,80 +46,42 @@ export function DashboardActivityOverview({
     key?: string;
     link?: string;
     detail?: string;
-  }[] =
-    "searches" in summary
-      ? [
-          {
-            link: "Review searches",
-            label: "Searches",
-            value: summary.searches,
-            icon: Activity,
-            href: queryHref(),
-          },
-          {
-            label: "Searches returning results",
-            link: "Review successful searches",
-            value: summary.fulfillment_rate,
-            key: "rate",
-            icon: CheckCircle2,
-            href: queryHref("fulfilled"),
-          },
-          {
-            label: "Searches with no results",
-            link: "Review these searches",
-            detail:
-              summary.searches > 0
-                ? new Intl.NumberFormat(undefined, {
-                    style: "percent",
-                    maximumFractionDigits: 1,
-                  }).format(summary.zero_results / summary.searches) + " of searches"
-                : undefined,
-            value: summary.zero_results,
-            icon: SearchX,
-            href: queryHref("zero_result"),
-          },
-          {
-            label: "Average results returned",
-            value: summary.average_returned_results,
-            icon: Activity,
-          },
-        ]
-      : [
-          {
-            link: "Review requests",
-            label: "Requests",
-            value: summary.requests,
-            icon: Activity,
-            href: queryHref(),
-          },
-          {
-            label: "Failed requests",
-            link: "Investigate failures",
-            value: summary.failed_outcomes ?? summary.failed,
-            icon: CircleX,
-            href: queryHref("failure"),
-          },
-          {
-            label: "P95 response time",
-            value: summary.p95_latency_ms,
-            key: "latency_ms",
-            icon: Clock3,
-            link: "View slowest requests",
-            href: slowestHref,
-          },
-          {
-            label: "Requests with no results",
-            detail: humanizeKey(
-              dashboard.filtering.applied.request_scope === "all"
-                ? "all_activity"
-                : dashboard.filtering.applied.request_scope,
-            ),
-            link: "Review these requests",
-            value: summary.zero_results,
-            icon: SearchX,
-            href: queryHref("zero_result"),
-          },
-        ];
+  }[] = [
+    {
+      link: "Review requests",
+      label: "Requests",
+      value: summary.requests,
+      icon: Activity,
+      href: queryHref(),
+    },
+    {
+      label: "Failed requests",
+      link: "Investigate failures",
+      value: summary.failed_outcomes ?? summary.failed,
+      icon: CircleX,
+      href: queryHref("failure"),
+    },
+    {
+      label: "P95 response time",
+      value: summary.p95_latency_ms,
+      key: "latency_ms",
+      icon: Clock3,
+      link: "View slowest requests",
+      href: slowestHref,
+    },
+    {
+      label: "Requests with no results",
+      detail: humanizeKey(
+        dashboard.filtering.applied.request_scope === "all"
+          ? "all_activity"
+          : dashboard.filtering.applied.request_scope,
+      ),
+      link: "Review these requests",
+      value: summary.zero_results,
+      icon: SearchX,
+      href: queryHref("zero_result"),
+    },
+  ];
   return (
     <section className="mt-6 space-y-6" aria-label="Activity results">
       {mode === "overview" && (
@@ -135,35 +104,13 @@ export function DashboardActivityOverview({
             ))}
           </div>
           <p className="analytics-small-note">
-            {internal
-              ? "P95 is the server response time within which 95% of measured requests completed."
-              : "Results found means a search returned products; it does not measure purchases."}
+            P95 is the response time within which 95% of measured requests completed.
           </p>
-          {internal ? (
-            <RequestTrends graph={dashboard.filtered_overview.main_graph} queryHref={queryHref} />
-          ) : (
-            <SearchTrends
-              graph={dashboard.filtered_overview.main_graph}
-              queryHref={queryHref}
-              ranked={<PhraseRanking dashboard={dashboard} queryHref={queryHref} />}
-            />
-          )}
+          <RequestTrends graph={dashboard.filtered_overview.main_graph} queryHref={queryHref} />
         </>
       )}
       {mode === "activity" && (
         <>
-          <h2 className="text-2xl text-workspace-ink">
-            {internal ? "Request activity" : "Search activity"}
-          </h2>
-          <p className="analytics-small-note">
-            {dashboard.filtering.matched_records.toLocaleString()} matching records out of{" "}
-            {dashboard.filtering.total_records.toLocaleString()} available.
-          </p>
-          {internal ? (
-            <RequestTrends graph={dashboard.filtered_overview.main_graph} queryHref={queryHref} />
-          ) : (
-            <SearchTrends graph={dashboard.filtered_overview.main_graph} queryHref={queryHref} />
-          )}
           <DashboardModule
             title="Activity breakdowns"
             eyebrow="For the selected activity"
@@ -173,13 +120,12 @@ export function DashboardActivityOverview({
       )}
       {mode === "performance" && internal && (
         <>
-          <h2 className="text-2xl text-workspace-ink">Performance & usage</h2>
           <div className="analytics-summary-grid">
             {[
               ["Success rate", operational.summary.success_rate, "rate"],
               ["P50 response time", operational.summary.p50_latency_ms, "latency_ms"],
               ["P95 response time", operational.summary.p95_latency_ms, "latency_ms"],
-              ["Provider API calls", operational.summary.downstream_api_calls, "value"],
+              ["P99 response time", operational.summary.p99_latency_ms, "latency_ms"],
             ].map(([label, value, key]) => (
               <article className="analytics-summary-card" key={String(label)}>
                 <span>{label}</span>
@@ -197,40 +143,16 @@ export function DashboardActivityOverview({
             eyebrow="For the selected activity"
             metrics={{ stage_latency: operational.stage_latency }}
           />
-          <TokenUsage overview={operational} />
         </>
       )}
-    </section>
-  );
-}
-
-function PhraseRanking({
-  dashboard,
-  queryHref,
-}: {
-  dashboard: AnalyticsDashboard;
-  queryHref: HistoryLink;
-}) {
-  const data = dashboard.filtered_insights?.filtered_no_result_phrases?.data;
-  if (!Array.isArray(data)) return null;
-  return (
-    <section className="analytics-ranking">
-      <h3>Top searches with no results</h3>
-      {data.length ? (
-        <ol>
-          {data.slice(0, 5).map(({ query, count }) => {
-            const href =
-              query.length <= 1000 ? queryHref("zero_result", undefined, query) : undefined;
-            return (
-              <li key={query}>
-                {href ? <a href={href}>{query}</a> : <span>{query}</span>}
-                <strong>{count.toLocaleString()}</strong>
-              </li>
-            );
-          })}
-        </ol>
-      ) : (
-        <p>No recorded phrases in this selection.</p>
+      {mode === "usage" && (
+        <>
+          <article className="analytics-summary-card">
+            <span>Provider API calls</span>
+            <strong>{formatMetricValue(summary.downstream_api_calls)}</strong>
+          </article>
+          <TokenUsage overview={operational} />
+        </>
       )}
     </section>
   );
@@ -251,7 +173,10 @@ function RequestTrends({
   const rate = total.values.map((n, i) => (n > 0 ? (failure.values[i] * 100) / n : NaN));
   return (
     <>
-      <ActivityGraph graph={{ ...graph, title: "Request volume", series: [total] }} />
+      <ActivityGraph
+        counts={[total]}
+        graph={{ ...graph, title: "Request volume", series: [total] }}
+      />
       <ActivityGraph
         percent
         compact
@@ -269,53 +194,6 @@ function RequestTrends({
     </>
   );
 }
-function SearchTrends({
-  graph,
-  queryHref,
-  ranked,
-}: {
-  graph: DashboardMainGraph;
-  queryHref: HistoryLink;
-  ranked?: ReactNode;
-}) {
-  const find = (name: string) => graph.series.find((series) => series.name.toLowerCase() === name);
-  const searches = find("text searches");
-  const zero = find("zero result");
-  if (!searches || !zero) return <ActivityGraph graph={graph} />;
-  const volume = [searches, find("fulfilled")].filter((item) => item !== undefined);
-  const rate = searches.values.map((count, i) =>
-    count > 0 && Number.isFinite(zero.values[i]) ? (zero.values[i] * 100) / count : NaN,
-  );
-  const total = find("all search activity");
-  return (
-    <>
-      <div className="analytics-demand-grid">
-        <ActivityGraph
-          graph={{
-            ...graph,
-            title: "No-results rate over time",
-            series: [{ name: "Share of text searches", values: rate }],
-          }}
-          percent
-          counts={[searches, zero]}
-          intervalLink={(i) =>
-            graph.intervals?.[i] ? queryHref("zero_result", graph.intervals[i]) : undefined
-          }
-          linkLabel="Open no-result searches"
-        />
-        {ranked}
-      </div>
-      <ActivityGraph graph={{ ...graph, title: "Text search volume", series: volume }} />
-      {total && (
-        <details className="analytics-snapshot-reports">
-          <summary>Overall search activity</summary>
-          <ActivityGraph graph={{ ...graph, title: "Overall search activity", series: [total] }} />
-        </details>
-      )}
-    </>
-  );
-}
-
 function TokenUsage({ overview }: { overview: InternalDashboardOverview }) {
   const usage = overview.token_usage_by_operation;
   const operations = Object.entries(usage.data);
@@ -368,7 +246,7 @@ function TokenUsage({ overview }: { overview: InternalDashboardOverview }) {
                     <TokenMeasure label="Input" value={row.input_tokens} />
                     <TokenMeasure label="Output" value={row.output_tokens} />
                     <TokenMeasure label="Thought" value={row.thought_tokens} />
-                    <TokenMeasure label="Coverage" value={coverage} valueKey="rate" />
+                    <TokenMeasure label="Coverage" value={coverage} valueKey="coverage_fraction" />
                   </dl>
                 </>
               )}

@@ -1,3 +1,7 @@
+import { DashboardView } from "./DashboardView";
+import { MetricCardContent } from "./metrics/MetricRenderers";
+import { formatMetricValue } from "@/features/analytics/lib/format";
+import type { AnalyticsDashboard } from "@/features/analytics/model/types";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -253,4 +257,177 @@ it("applies history sorting and dimensions together while retaining exact report
   expect(onChange).toHaveBeenCalledOnce();
   expect(onChange).toHaveBeenCalledWith({ ...value, sortBy: "results" });
   expect(element.querySelector("#query-sort-field")).toBeNull();
+});
+
+function companyDashboard(scope: "all" | "browse" | "text_search", stale = false) {
+  const text = scope !== "browse",
+    browse = scope !== "text_search";
+  const total = (text ? 20 : 0) + (browse ? 80 : 0);
+  const summary = {
+    all_requests: total,
+    searches: text ? 20 : 0,
+    browse_requests: browse ? 80 : 0,
+    fulfilled: text ? 19 : 0,
+    zero_results: text ? 1 : 0,
+    failures: 0,
+    browse_fulfilled: browse ? 40 : 0,
+    browse_zero_results: browse ? 39 : 0,
+    browse_failures: browse ? 1 : 0,
+    fulfillment_rate: text ? 95 : 0,
+    average_returned_results: 6,
+    average_total_results: 10,
+  };
+  const stamp = "2026-11-01T00:00:00Z";
+  const snapshot = {
+    generated_at: stamp,
+    source_watermark: stamp,
+    refresh_schedule: "4h",
+    source_rows: {},
+  };
+  const dashboard: AnalyticsDashboard = {
+    metadata: {
+      ...snapshot,
+      schema_version: "1",
+      company_id: "sample",
+      audience: "company",
+      modules: [],
+      metric_counts: {},
+      individual_query_count: 100,
+    },
+    snapshot,
+    filtering: {
+      applied: {
+        period: "30d",
+        request_scope: scope,
+        from: stamp,
+        to: null,
+        timezone: "UTC",
+        outcome: null,
+        category: null,
+        language: null,
+        city: null,
+        city_id: 81,
+        ad_type: null,
+      },
+      available,
+      matched_records: total,
+      total_records: 100,
+      scope: { filtered_overview: "", snapshot_modules: "", city_semantics: "" },
+    },
+    filtered_overview: {
+      summary,
+      breakdowns: {},
+      main_graph: {
+        title: "Activity",
+        chart_type: "line",
+        granularity: "day",
+        timezone: "UTC",
+        labels: ["2026-11-01"],
+        values: [total],
+        series: [
+          { name: "Text searches", values: [summary.searches] },
+          { name: "Catalogue/filter browse", values: [summary.browse_requests] },
+          { name: "Fulfilled", values: [summary.fulfilled] },
+        ],
+      },
+    },
+    filtered_insights: {
+      filtered_unmet_demand: { data: [{ category: "Bikes", city: "Chennai", zero_results: 5 }] },
+    },
+  };
+  return (
+    <DashboardView
+      dashboard={dashboard}
+      company="sample"
+      audience="company"
+      filters={{ ...createDashboardFilters(), requestScope: scope }}
+      isFetching={stale}
+      stale={stale}
+      view="overview"
+      onViewChange={vi.fn()}
+      currentHref="/analytics/sample"
+      onFiltersChange={vi.fn()}
+      onFiltersReset={vi.fn()}
+    />
+  );
+}
+it.each([
+  ["all", ["100", "59.0%", "40", "20"]],
+  ["browse", ["80", "50.0%", "39", "1"]],
+  ["text_search", ["20", "95.0%", "1", "6"]],
+] as const)(
+  "keeps %s activity cards, outcomes and history in the same scope",
+  async (scope, expected) => {
+    await render(companyDashboard(scope));
+    expect(
+      Array.from(
+        element.querySelectorAll(".analytics-summary-card strong"),
+        (node) => node.textContent,
+      ),
+    ).toEqual(expected);
+    expect(element.querySelector(".analytics-ranking")?.textContent).toContain("Bikes · Chennai");
+    const href = element.querySelector('a[aria-label="Review no results"]')?.getAttribute("href");
+    if (scope === "browse") {
+      expect(element.querySelector("a")).toBeNull();
+      expect(element.textContent).toContain("Browse combines request types");
+    } else {
+      expect(href).toContain("f.cityId=81");
+      expect(href).toContain("f.outcome=zero_result");
+      expect(href).toContain(
+        scope === "all" ? "f.includeFilteredResults=true" : "f.requestKind=text_search",
+      );
+    }
+  },
+);
+it("disables dashboard drilldowns while displaying a previous selection", async () => {
+  await render(companyDashboard("all", true));
+  expect(element.querySelector("a")).toBeNull();
+  expect(element.textContent).toContain("Updating your selection");
+});
+it("sorts all supplied rows before limiting the preview and can expose the rest", async () => {
+  const data = Array.from({ length: 12 }, (_, index) => ({
+    city: "City " + index,
+    searches: index,
+  }));
+  await render(<MetricCardContent title="Demand" metric={{ chart_type: "table", data }} />);
+  expect(element.querySelectorAll("tbody tr")).toHaveLength(8);
+  await act(async () => button("Searches").click());
+  expect(element.querySelector("tbody td")?.textContent).toBe("City 11");
+  await act(async () => button("View all 12").click());
+  expect(element.querySelectorAll("tbody tr")).toHaveLength(12);
+  expect(data[0].searches).toBe(0);
+});
+it("distinguishes API percentages below one percent from local fractions", () => {
+  expect(formatMetricValue(0.5, "zero_result_rate")).toBe("0.5%");
+  expect(formatMetricValue(1, "success_rate")).toBe("1%");
+  expect(formatMetricValue(0.5, "coverage_fraction")).toBe("50%");
+});
+
+it("renders provider comparisons as a readable table", async () => {
+  await render(
+    <MetricCardContent
+      title="Provider outcomes"
+      metric={{
+        chart_type: "stacked_bar",
+        labels: ["primary"],
+        data: { primary: { success: 120, failure: 4, success_rate: 96.8 } },
+      }}
+    />,
+  );
+  expect(element.querySelector("tbody")?.textContent).toContain("Primary");
+  expect(element.querySelector("tbody")?.textContent).toContain("96.8%");
+});
+it("keeps snapshot reports and marketplace totals separate from activity filters", async () => {
+  const view = companyDashboard("all");
+  const dashboard = {
+    ...view.props.dashboard,
+    metadata: { ...view.props.dashboard.metadata, modules: ["market_intelligence"] },
+    market_intelligence: { a: { chart_type: "stat", title: "Available inventory", count: 27 } },
+  };
+  await render(<DashboardView {...view.props} dashboard={dashboard} view="catalog" />);
+  expect(element.textContent).toContain("Available inventory");
+  expect(element.querySelector(".analytics-filterbar")).toBeNull();
+  await render(<DashboardView {...view.props} dashboard={dashboard} view="marketplace" />);
+  expect(element.textContent).toContain("Marketplace totals are unavailable");
+  expect(element.querySelector(".analytics-filterbar")).toBeNull();
 });

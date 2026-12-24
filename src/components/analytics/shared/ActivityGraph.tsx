@@ -10,6 +10,7 @@ const graphColors = [
 ];
 export function ActivityGraph({
   graph,
+  report = false,
   percent = false,
   compact = false,
   counts,
@@ -17,6 +18,7 @@ export function ActivityGraph({
   linkLabel,
 }: {
   graph: DashboardMainGraph;
+  report?: boolean;
   percent?: boolean;
   compact?: boolean;
   counts?: DashboardMainGraph["series"];
@@ -25,13 +27,17 @@ export function ActivityGraph({
 }) {
   const series = graph.series.filter((item) => item.values.length > 0).slice(0, 4);
   const allValues = series.flatMap((item) => item.values).filter(Number.isFinite);
-  const max = Math.max(...allValues, 1);
+  const peak = allValues.reduce((a, b) => Math.max(a, b), 1);
+  const step = Math.pow(10, Math.floor(Math.log10(peak / 4)));
+  const max = percent
+    ? Math.min(100, Math.ceil(peak / 4 / step) * 4 * step)
+    : Math.ceil(peak / 4 / Math.max(1, step)) * 4 * Math.max(1, step);
   const container = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(900);
   useEffect(() => {
     if (!container.current || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(([entry]) =>
-      setWidth(Math.max(280, Math.round(entry.contentRect.width))),
+      setWidth(Math.max(220, Math.round(entry.contentRect.width))),
     );
     observer.observe(container.current);
     return () => observer.disconnect();
@@ -42,21 +48,26 @@ export function ActivityGraph({
       : percent
         ? `${Number(value.toFixed(1))}%`
         : formatMetricValue(value);
-  const [activeLabel, setActiveLabel] = useState("");
-  const selected = graph.labels.includes(activeLabel)
-    ? graph.labels.indexOf(activeLabel)
-    : graph.labels.length - 1;
+  const [activeIndex, setActiveIndex] = useState<number>();
+  const selected =
+    activeIndex !== undefined && activeIndex < graph.labels.length
+      ? activeIndex
+      : graph.labels.length - 1;
+  const axisLabel = (value: string) => (report ? value : shortLabel(value, graph.timezone));
   const href = selected >= 0 ? intervalLink?.(selected) : undefined;
-  const height = compact ? 150 : 210;
+  const height = compact ? 160 : 224;
   const padding = { top: 20, right: 20, bottom: 40, left: 46 };
   const plotWidth = width - padding.left - padding.right;
   const plotHeight = height - padding.top - padding.bottom;
   const labelIndexes = graph.labels.length
     ? Array.from(
         new Set(
-          (width < 500 ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1]).map((ratio) =>
-            Math.round((graph.labels.length - 1) * ratio),
-          ),
+          (width < 360 && graph.granularity === "hour"
+            ? [0, 1]
+            : width < 500
+              ? [0, 0.5, 1]
+              : [0, 0.25, 0.5, 0.75, 1]
+          ).map((ratio) => Math.round((graph.labels.length - 1) * ratio)),
         ),
       )
     : [];
@@ -68,13 +79,15 @@ export function ActivityGraph({
   }
 
   return (
-    <article className="rounded-lg border border-workspace-line bg-workspace-surface p-4 sm:p-5">
+    <article className="relative analytics-chart rounded-lg border border-workspace-line bg-workspace-surface p-4 sm:p-5">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <h3 className="font-semibold text-workspace-ink">{graph.title}</h3>
-          <p className="mt-1 text-xs text-workspace-muted">
-            {humanizeKey(graph.granularity)} intervals · {graph.timezone}
-          </p>
+          {!report && (
+            <p className="mt-1 text-xs text-workspace-muted">
+              {humanizeKey(graph.granularity)} intervals · {graph.timezone}
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-2">
           {series.map((item, index) => (
@@ -112,7 +125,7 @@ export function ActivityGraph({
                         Math.round(((x - padding.left) / plotWidth) * (graph.labels.length - 1)),
                       ),
                     );
-                    setActiveLabel(graph.labels[index]);
+                    setActiveIndex(index);
                   }
                 : undefined
             }
@@ -198,11 +211,27 @@ export function ActivityGraph({
                     }
                     height={plotHeight}
                     fill="transparent"
-                    onPointerDown={() => setActiveLabel(label)}
+                    onPointerDown={() => setActiveIndex(i)}
                   />
                 );
                 return (
-                  <g key={label}>
+                  <g key={i}>
+                    {i === selected &&
+                      series.map((s, j) => {
+                        if (!Number.isFinite(s.values[i])) return null;
+                        const [cx, cy] = point(s.values[i], i, graph.labels.length).split(",");
+                        return (
+                          <circle
+                            key={s.name}
+                            cx={cx}
+                            cy={cy}
+                            r="4.5"
+                            stroke="white"
+                            strokeWidth="2"
+                            fill={graphColors[j]}
+                          />
+                        );
+                      })}
                     {i === selected && (
                       <line
                         x1={x}
@@ -240,7 +269,7 @@ export function ActivityGraph({
                   fill="var(--color-workspace-muted)"
                   fontSize="11"
                 >
-                  {shortLabel(graph.labels[index], graph.timezone)}
+                  {axisLabel(graph.labels[index])}
                 </text>
               );
             })}
@@ -252,11 +281,11 @@ export function ActivityGraph({
                 <select
                   aria-label={`${graph.title} interval`}
                   value={selected}
-                  onChange={(e) => setActiveLabel(graph.labels[Number(e.target.value)])}
+                  onChange={(e) => setActiveIndex(Number(e.target.value))}
                 >
                   {graph.labels.map((label, i) => (
-                    <option key={label} value={i}>
-                      {label}
+                    <option key={i} value={i}>
+                      {axisLabel(label)}
                     </option>
                   ))}
                 </select>
@@ -272,9 +301,11 @@ export function ActivityGraph({
                     <strong>{s.values[selected]?.toLocaleString() ?? "—"}</strong>
                   </span>
                 ))}
-                <span>
-                  Rate <strong>{format(series[0]?.values[selected])}</strong>
-                </span>
+                {percent && (
+                  <span>
+                    Rate <strong>{format(series[0]?.values[selected])}</strong>
+                  </span>
+                )}
               </div>
               {href && (
                 <a href={href}>
@@ -283,29 +314,31 @@ export function ActivityGraph({
               )}
             </div>
           )}
-          <table className="sr-only">
-            <caption>{graph.title} values</caption>
-            <thead>
-              <tr>
-                <th scope="col">Interval</th>
-                {series.map((item) => (
-                  <th key={item.name} scope="col">
-                    {humanizeKey(item.name)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {graph.labels.map((label, index) => (
-                <tr key={`${label}-${index}`}>
-                  <th scope="row">{label}</th>
+          <div className="sr-only">
+            <table>
+              <caption>{graph.title} values</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Interval</th>
                   {series.map((item) => (
-                    <td key={item.name}>{format(item.values[index])}</td>
+                    <th key={item.name} scope="col">
+                      {humanizeKey(item.name)}
+                    </th>
                   ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {graph.labels.map((label, index) => (
+                  <tr key={`${label}-${index}`}>
+                    <th scope="row">{label}</th>
+                    {series.map((item) => (
+                      <td key={item.name}>{format(item.values[index])}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       ) : (
         <p className="mt-5 rounded-md border border-dashed border-workspace-line p-6 text-sm text-workspace-muted">

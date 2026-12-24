@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useAnalyticsLocation } from "@/features/analytics/lib/use-analytics-location";
 import { useRetainedResult } from "@/features/analytics/lib/use-retained-result";
 import {
+  dashboardViews,
   emptyQueryFilters,
   queryDateRange,
   safeDashboardReturn,
@@ -170,15 +171,7 @@ export function QueryHistory({
   const back = safeDashboardReturn(location.search, company, audience);
   const view = new URL(back, "https://querix.co").searchParams.get("view");
   const backLabel =
-    view === "performance"
-      ? "Performance & usage"
-      : view === "activity"
-        ? internal
-          ? "Activity breakdowns"
-          : "Search insights"
-        : view === "catalog"
-          ? "Catalog & reports"
-          : "Overview";
+    Object.entries(dashboardViews(audience)).find(([id]) => id === view)?.[1] ?? "Overview";
   const timedOut =
     history.error?.name === "TimeoutError" ||
     /timed? ?out|timeout/i.test(history.error?.message ?? "") ||
@@ -191,24 +184,20 @@ export function QueryHistory({
 
   return (
     <main className="mx-auto max-w-[1480px] px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
-      <a className="analytics-secondary-link mb-5" href={back}>
+      <a className="analytics-secondary-link mb-2" href={back}>
         ← Back to {backLabel}
       </a>
-      <div className="mb-7">
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-workspace-blue">
-          {formatCompanyName(company)}
-        </p>
-        <h1 className="mt-3 text-3xl font-semibold tracking-tight text-workspace-ink">
-          {internal ? "Requests" : "Search history"}
-        </h1>
-        <p className="mt-2 text-sm leading-6 text-workspace-muted">
-          {internal
-            ? "Inspect API outcomes, execution paths, and operational diagnostics."
-            : "Inspect query outcomes and classifications."}{" "}
-          Open a record for context and details.
-        </p>
-      </div>
-
+      <header className="analytics-page-heading">
+        <div>
+          <h1>{internal ? "Requests" : "Search history"}</h1>
+          <p>
+            {formatCompanyName(company)} ·{" "}
+            {internal
+              ? "Inspect request outcomes, timing and diagnostics."
+              : "Review what customers searched for and how many results they saw."}
+          </p>
+        </div>
+      </header>
       <QueryFilters
         audience={audience}
         value={filters}

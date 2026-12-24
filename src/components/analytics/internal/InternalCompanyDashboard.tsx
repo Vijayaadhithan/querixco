@@ -120,7 +120,13 @@ function InternalCompanyDashboardContent({
   }
 
   return (
-    <InternalAnalyticsShell company={company} username={session.user.username} current="dashboard">
+    <InternalAnalyticsShell
+      company={company}
+      username={session.user.username}
+      current="dashboard"
+      view={location.view}
+      onViewChange={location.setView}
+    >
       {content}
     </InternalAnalyticsShell>
   );

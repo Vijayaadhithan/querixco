@@ -20,6 +20,15 @@ export function PortalState({
   action,
   secondaryAction,
 }: PortalStateProps) {
+  if (kind === "loading" && title)
+    return (
+      <div className="analytics-skeleton" role="status">
+        <span className="sr-only">{title}</span>
+        {Array.from({ length: 6 }, (_, i) => (
+          <div key={i} />
+        ))}
+      </div>
+    );
   const Icon =
     kind === "loading" ? LoaderCircle : kind === "forbidden" ? LockKeyhole : AlertTriangle;
 
@@ -30,7 +39,7 @@ export function PortalState({
         aria-live={kind === "loading" ? "polite" : "assertive"}
       >
         <div className="qx-state-brand">
-          <Brand light />
+          <Brand />
         </div>
         {internal && (
           <p className="mb-5 text-xs font-semibold uppercase tracking-[0.24em] text-workspace-blue">

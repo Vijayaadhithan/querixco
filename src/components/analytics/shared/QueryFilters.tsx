@@ -1,3 +1,4 @@
+import { ChoiceFilter } from "./ChoiceFilter";
 import { CalendarDays, RotateCcw } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { formatDateTime } from "@/features/analytics/lib/format";
@@ -144,7 +145,13 @@ export function QueryFilters(props: FilterProps) {
               ? "On"
               : key === "outcome"
                 ? outcomes.find((outcome) => outcome.value === item)?.label
-                : humanizeKey(String(item))}{" "}
+                : key === "cityId"
+                  ? (props.facets?.cities.find((city) => String(city.id) === item)?.label ??
+                    "ID " + String(item))
+                  : key === "subcategoryId"
+                    ? (props.facets?.subcategories.find((sub) => String(sub.id) === item)?.label ??
+                      "ID " + String(item))
+                    : humanizeKey(String(item))}{" "}
             ×
           </button>
         ))}
@@ -248,25 +255,16 @@ function QueryFilterEditor({
       aria-label="Filter query history"
     >
       <div className={`grid gap-4 ${internal ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
-        <FilterField label="City" htmlFor="city-filter" className="">
-          <select
-            id="city-filter"
-            value={value.cityId}
-            onChange={(event) => update("cityId", event.target.value)}
-            className={inputClass}
-          >
-            <option value="">All cities</option>
-            {value.cityId &&
-              !(facets?.cities ?? []).some((item) => String(item.id) === value.cityId) && (
-                <option value={value.cityId}>ID {value.cityId}</option>
-              )}
-            {(facets?.cities ?? []).map((city) => (
-              <option key={city.id} value={city.id}>
-                {city.label}
-              </option>
-            ))}
-          </select>
-        </FilterField>
+        <ChoiceFilter
+          id="city-filter"
+          label="City"
+          value={value.cityId}
+          options={(facets?.cities ?? []).map((city) => ({
+            value: String(city.id),
+            label: city.label,
+          }))}
+          onChange={(next) => update("cityId", next)}
+        />
 
         {internal && (
           <FilterField label="Execution path" htmlFor="execution-path-filter" className="">
@@ -285,21 +283,13 @@ function QueryFilterEditor({
             </select>
           </FilterField>
         )}
-        <FilterField label="Classification" htmlFor="classification-filter" className="">
-          <select
-            id="classification-filter"
-            value={value.category}
-            onChange={(event) => update("category", event.target.value)}
-            className={inputClass}
-          >
-            <option value="">All classifications</option>
-            {availableClassifications.map((classification) => (
-              <option key={classification} value={classification}>
-                {classification}
-              </option>
-            ))}
-          </select>
-        </FilterField>
+        <ChoiceFilter
+          id="classification-filter"
+          label="Classification"
+          value={value.category}
+          options={availableClassifications.map((value) => ({ value, label: value }))}
+          onChange={(next) => update("category", next)}
+        />
       </div>
 
       <div className="mt-4 grid gap-4 rounded-md border border-workspace-line bg-workspace-wash p-4 sm:grid-cols-2">
@@ -364,25 +354,16 @@ function QueryFilterEditor({
           </select>
         </FilterField>
 
-        <FilterField label="Subcategory" htmlFor="subcategory-filter">
-          <select
-            id="subcategory-filter"
-            value={value.subcategoryId}
-            onChange={(event) => update("subcategoryId", event.target.value)}
-            className={inputClass}
-          >
-            <option value="">All subcategories</option>
-            {value.subcategoryId &&
-              !(facets?.subcategories ?? []).some(
-                (item) => String(item.id) === value.subcategoryId,
-              ) && <option value={value.subcategoryId}>ID {value.subcategoryId}</option>}
-            {(facets?.subcategories ?? []).map((subcategory) => (
-              <option key={subcategory.id} value={subcategory.id}>
-                {subcategory.label}
-              </option>
-            ))}
-          </select>
-        </FilterField>
+        <ChoiceFilter
+          id="subcategory-filter"
+          label="Subcategory"
+          value={value.subcategoryId}
+          options={(facets?.subcategories ?? []).map((item) => ({
+            value: String(item.id),
+            label: item.label,
+          }))}
+          onChange={(next) => update("subcategoryId", next)}
+        />
 
         <FilterField label="Ad type" htmlFor="ad-type-filter">
           <select

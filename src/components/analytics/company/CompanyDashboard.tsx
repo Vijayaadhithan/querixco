@@ -143,7 +143,13 @@ function CompanyDashboardContent({
   }
 
   return (
-    <CompanyAnalyticsShell company={company} username={session.user.username} current="dashboard">
+    <CompanyAnalyticsShell
+      company={company}
+      username={session.user.username}
+      current="dashboard"
+      view={location.view}
+      onViewChange={location.setView}
+    >
       {content}
     </CompanyAnalyticsShell>
   );

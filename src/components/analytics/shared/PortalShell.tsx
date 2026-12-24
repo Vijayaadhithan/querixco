@@ -1,20 +1,51 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { BarChart3, Building2, LogOut, Search } from "lucide-react";
+import {
+  BarChart3,
+  Building2,
+  LogOut,
+  Search,
+  LayoutDashboard,
+  Store,
+  Files,
+  Activity,
+  Cpu,
+  Gauge,
+  UserRound,
+} from "lucide-react";
 import type { ReactNode } from "react";
+import { dashboardViews } from "@/features/analytics/lib/navigation";
 import { Brand } from "@/components/marketing/Brand";
 import "@/components/workspace/workspace.css";
 import { endAnalyticsSession } from "@/features/analytics/auth/session";
 import { formatCompanyName } from "@/features/analytics/lib/format";
 
+const icons: Record<string, typeof Activity> = {
+  overview: LayoutDashboard,
+  activity: BarChart3,
+  marketplace: Store,
+  catalog: Files,
+  performance: Gauge,
+  usage: Cpu,
+};
 type PortalShellProps = {
   audience: "company" | "internal";
   company?: string;
   username: string;
   current: "dashboard" | "queries" | "companies";
   children: ReactNode;
+  view?: string;
+  onViewChange?: (view: string) => void;
 };
 
-export function PortalShell({ audience, company, username, current, children }: PortalShellProps) {
+export function PortalShell({
+  audience,
+  company,
+  username,
+  current,
+  children,
+  view = "overview",
+  onViewChange,
+}: PortalShellProps) {
   const queryClient = useQueryClient();
   const internal = audience === "internal";
   const dashboardHref = internal
@@ -34,21 +65,27 @@ export function PortalShell({ audience, company, username, current, children }: 
       <header className="qx-workspace-header">
         <div className="qx-workspace-header-inner">
           <a href="/" aria-label="Querix AI home">
-            <Brand light />
+            <Brand />
           </a>
           <div className="qx-workspace-identity">
             <p>
-              {internal
-                ? company
-                  ? `${formatCompanyName(company)} · Internal`
-                  : "Querix Internal"
-                : `${formatCompanyName(company ?? "")} Analytics`}
+              {company ? formatCompanyName(company) : "Querix"}{" "}
+              <span>{internal ? "Internal analytics" : "Analytics"}</span>
             </p>
+          </div>
+          <div className="analytics-account">
+            <UserRound size={16} />
             <span>{username}</span>
           </div>
-          <span className="analytics-workspace-label">
-            {internal ? "Internal workspace" : "Company workspace"}
-          </span>
+          <button
+            className="analytics-logout"
+            aria-label="Log out"
+            title="Log out"
+            onClick={() => void endAnalyticsSession(queryClient, audience, logoutDestination)}
+          >
+            <LogOut size={16} />
+            <span>Log out</span>
+          </button>
         </div>
       </header>
       <div className="analytics-layout">
@@ -68,33 +105,41 @@ export function PortalShell({ audience, company, username, current, children }: 
             )}
             {company && (
               <>
-                <a href={dashboardHref} aria-current={current === "dashboard" ? "page" : undefined}>
-                  <BarChart3 size={15} aria-hidden="true" />
-                  <span>Dashboard</span>
-                </a>
+                {Object.entries(dashboardViews(audience)).map(([id, label]) => {
+                  const Icon = icons[id];
+                  const active = current === "dashboard" && view === id;
+                  return (
+                    <a
+                      key={id}
+                      href={id === "overview" ? dashboardHref : dashboardHref + "?view=" + id}
+                      aria-current={active ? "page" : undefined}
+                      onClick={(event) => {
+                        if (
+                          !onViewChange ||
+                          event.metaKey ||
+                          event.ctrlKey ||
+                          event.shiftKey ||
+                          event.altKey ||
+                          event.button !== 0
+                        )
+                          return;
+                        event.preventDefault();
+                        onViewChange(id);
+                        window.scrollTo(0, 0);
+                      }}
+                    >
+                      <Icon size={17} />
+                      {label}
+                    </a>
+                  );
+                })}
                 <a href={queriesHref} aria-current={current === "queries" ? "page" : undefined}>
                   <Search size={15} aria-hidden="true" />
                   <span>{internal ? "Requests" : "Search history"}</span>
                 </a>
               </>
             )}
-            <button
-              type="button"
-              onClick={() => void endAnalyticsSession(queryClient, audience, logoutDestination)}
-            >
-              <LogOut size={15} aria-hidden="true" />
-              <span>Log out</span>
-            </button>
           </nav>
-          <div className="analytics-sidebar-note">
-            <BarChart3 size={20} aria-hidden="true" />
-            <strong>{internal ? "Request diagnostics" : "Company analytics"}</strong>
-            <p>
-              {internal
-                ? "Review request outcomes and investigate performance."
-                : "Explore searches, results, and catalog reports."}
-            </p>
-          </div>
         </aside>
         <div id="analytics-content" tabIndex={-1}>
           {children}
