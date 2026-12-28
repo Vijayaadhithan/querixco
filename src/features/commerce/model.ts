@@ -84,7 +84,7 @@ type Preferences = {
   tasks: Task[];
   archived_tasks?: { id: number; query: string }[];
 };
-type SearchPage = { page_size?: number };
+type SearchPage = { page_size?: number; has_more?: boolean };
 export type Group = {
   task_id: number;
   query?: string;

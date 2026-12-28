@@ -42,6 +42,7 @@ function MoreResults({
         More options
       </button>
     );
+  if (fixedBatch && group.search?.has_more === false) return null;
   if (fixedBatch)
     return (
       <button
@@ -143,10 +144,10 @@ function shortReply(text: string, opening: number) {
       (sentence, index) =>
         index < opening ||
         listingLimit.test(sentence) ||
-        /^(?:For (?:the lowest price|a dressier look)|Option \d+ (?:has the lowest|is a lower-priced)|Would you like|Do you have a budget|I found candidates|I narrowed|I found \d+ matching)/i.test(
+        /^(?:This search returned|I can show up to|Would you like|I found candidates|I narrowed|I found \d+ matching)/i.test(
           sentence,
         ) ||
-        /^Which option should I (?:save|add)\?/i.test(sentence) ||
+        /^Which option should I (?:save|add|match)\?/i.test(sentence) ||
         /^(?:Budget|Minimum rating):|^At least [\d,]+ customer ratings/i.test(sentence),
     )
     .join(" ");
@@ -182,15 +183,6 @@ function groupedReply(groups: Group[], commerce: Commerce) {
     return `${list.format(names)} · ${sentence}`;
   });
   return [count, ...notes, ...questions].filter(Boolean).join("\n");
-}
-
-function ReplyDetails({ text }: { text: string }) {
-  return (
-    <details className="chat-full-response store-reply-details">
-      <summary>Show details</summary>
-      <p className="chat-prose">{text}</p>
-    </details>
-  );
 }
 
 function StorefrontReply({
@@ -232,11 +224,9 @@ function StorefrontReply({
         )) ||
     fallback;
   const summary = [opening, highlight].filter(Boolean).join(" ");
-  const details = !standard && text && summary.replace(/\s+/g, " ") !== text.replace(/\s+/g, " ");
   return (
     <div className="chat-response-content">
       {summary && <p className="chat-prose">{summary}</p>}
-      {details && <ReplyDetails text={text} />}
     </div>
   );
 }

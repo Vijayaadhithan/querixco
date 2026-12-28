@@ -714,7 +714,7 @@ it("reuses the first saved conversation and message key after a failed first tur
   await act(async () => element.querySelector<HTMLButtonElement>(".chat-starters button")!.click());
   expect(client.startLive).toHaveBeenCalledTimes(1);
   const operation = vi.mocked(client.sendLive).mock.calls[0];
-  await act(async () => button("Retry same message").click());
+  await act(async () => button("Retry").click());
   expect(client.startLive).toHaveBeenCalledTimes(1);
   expect(vi.mocked(client.sendLive).mock.calls[1].slice(0, 2)).toEqual(operation.slice(0, 2));
   expect(element.querySelectorAll(".chat-turn.user")).toHaveLength(1);
@@ -938,7 +938,7 @@ it("recovers the original key before draining queued edits after a reload", asyn
     .mockResolvedValueOnce(shoeReply(2, "99.99"))
     .mockResolvedValueOnce(shoeReply(4, "49.99"));
   await act(async () => root.render(<CommerceDemo storefront="footwear" />));
-  await act(async () => button("Recover response").click());
+  expect(element.textContent).not.toContain("Recover response");
   expect(vi.mocked(client.sendLive).mock.calls.map((c) => c[1])).toEqual([
     "first-key",
     "follow-key",
@@ -1722,7 +1722,7 @@ it("keeps the Beauty conversation connected to its result groups and restores th
   expect(client.sendLive).toHaveBeenCalledTimes(2);
 });
 
-it("shows a short product answer and keeps the full explanation in a disclosure", async () => {
+it("keeps key caveats visible without repeating the answer in a disclosure", async () => {
   const match = shoeReply(2, "49.99");
   const content =
     "The listing calls the upper water-resistant. The sole is made from rubber. " +
@@ -1742,14 +1742,10 @@ it("shows a short product answer and keeps the full explanation in a disclosure"
     ".store-turn:last-child .store-result-reply .chat-response-content",
   )!;
   const short = answer.querySelector(":scope > p")!;
-  const details = answer.querySelector("details")!;
+  expect(answer.querySelector("details")).toBeNull();
   expect(short.textContent).toContain("The listing calls the upper water-resistant.");
   expect(short.textContent).toContain("does not confirm that the shoes are waterproof");
   expect(short.textContent).not.toContain("removable insole");
-  expect(details.open).toBe(false);
-  await act(async () => details.querySelector("summary")!.click());
-  expect(details.open).toBe(true);
-  expect(details.querySelector("p")?.textContent).toBe(content);
 });
 
 it("shows the selected listing quote in the short recommendation with its caveat", async () => {
@@ -2035,4 +2031,40 @@ it("requires review for account changes and deduplicates unverified historical f
       ),
     ),
   ).toEqual([{ label: "The listing doesn’t confirm a fragrance-free formula.", caution: true }]);
+});
+
+it("automatically retries a dropped stream once with the original key", async () => {
+  vi.mocked(client.sendLive)
+    .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    .mockResolvedValueOnce(shoeReply(2, "34.99"));
+  await renderPortal();
+  await submitText("Show shoes");
+  const attempts = vi.mocked(client.sendLive).mock.calls;
+  expect(attempts).toHaveLength(2);
+  expect(attempts[0].slice(0, 2)).toEqual(attempts[1].slice(0, 2));
+  expect(client.startLive).toHaveBeenCalledTimes(1);
+  expect(element.textContent).not.toContain("Recover response");
+});
+it("stops replaying a broken connection and offers a single retry", async () => {
+  vi.mocked(client.sendLive).mockRejectedValue(new TypeError("Failed to fetch"));
+  await renderPortal();
+  await submitText("Show shirts");
+  expect(client.sendLive).toHaveBeenCalledTimes(2);
+  expect(button("Retry")).toBeTruthy();
+});
+it("removes old browse actions when the current page has no more items", async () => {
+  const final = shoeReply(4, "34.99");
+  vi.mocked(client.sendLive)
+    .mockResolvedValueOnce(shoeReply(2, "49.99"))
+    .mockResolvedValueOnce({
+      ...final,
+      commerce: { ...final.commerce, search: { has_more: false } },
+    });
+  await renderPortal();
+  await submitText("Show shoes");
+  await act(async () => button("Show more products").click());
+  expect(element.textContent).not.toContain("Show more products");
+  expect(element.querySelectorAll(".store-turn:first-child .chat-suggestions button")).toHaveLength(
+    0,
+  );
 });

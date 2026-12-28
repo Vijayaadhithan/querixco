@@ -453,23 +453,6 @@
   font-size: 14px;
   line-height: 1.55;
 }
-.store-page .store-reply-details {
-  margin-top: 5px;
-  color: var(--c-link);
-  font-size: 12px;
-}
-.store-page .store-reply-details summary {
-  width: fit-content;
-  padding: 4px 0;
-}
-.store-page .store-reply-details summary:hover {
-  text-decoration: underline;
-}
-.store-page .store-reply-details .chat-prose {
-  margin-top: 5px;
-  color: var(--c-ink);
-  font-size: 13px;
-}
 .commerce-app.store-page .chat-composer-dock {
   --composer-inset: 0px;
   width: 100%;
@@ -486,7 +469,9 @@
   max-width: calc(var(--conversation-width) + 2 * var(--shop-gutter));
 }
 @media (min-width: 926px) {
-  .store-page .shop-workspace[data-view="results"][data-has-facets] .chat-composer-dock {
+  .store-page
+    .shop-workspace[data-view="results"][data-has-facets]:has(.store-facets[data-expanded="true"])
+    .chat-composer-dock {
     --composer-inset: calc(var(--facet-width) + var(--facet-gap));
   }
 }
@@ -1139,12 +1124,39 @@
   border-right: 1px solid var(--c-line);
 }
 .store-facets h3 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 650;
+  display: none;
 }
 .store-filter-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 7px;
+  border: 1px solid var(--c-line);
+  border-radius: 4px;
+  background: var(--c-paper);
+  color: var(--c-link);
+  font-size: 12px;
+  font-weight: 650;
+}
+.store-facets[data-expanded="false"] .store-facet-fields {
   display: none;
+}
+
+.store-search-results:has(> .store-facets[data-expanded="false"]) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.store-facets[data-expanded="false"] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  border: 0;
+  padding: 0;
+}
+.store-facets[data-expanded="false"] .store-filter-toggle {
+  order: -1;
 }
 .store-facet-fields {
   display: grid;
@@ -1476,26 +1488,6 @@
   }
   .store-result-sort + .store-result-navigation {
     margin-inline-start: auto;
-  }
-  .store-facets h3 {
-    display: none;
-  }
-  .store-filter-toggle {
-    display: inline-flex;
-    align-items: center;
-    justify-self: start;
-    gap: 5px;
-    min-height: 30px;
-    padding: 4px 7px;
-    border: 1px solid var(--c-line);
-    border-radius: 4px;
-    background: var(--c-paper);
-    color: var(--c-link);
-    font-size: 12px;
-    font-weight: 650;
-  }
-  .store-facets[data-expanded="false"] .store-facet-fields {
-    display: none;
   }
   .commerce-app.store-page .chat-composer textarea {
     min-height: 44px;

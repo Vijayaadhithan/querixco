@@ -166,10 +166,10 @@ export function ProductCard({
     "style",
   ]
     .filter((field) => product.attributes[field]?.value != null)
-    .slice(0, showFacts ? 2 : 0);
+    .slice(0, showFacts && !catalog ? 2 : 0);
   const reasons = listingNotes(
     (product.why_recommended ?? []).filter((reason) => details || !sharedReasons.includes(reason)),
-  );
+  ).filter((reason) => !catalog || reason.caution);
   const compare = comparison && (
     <label className="product-compare-choice">
       <input

@@ -271,13 +271,13 @@ export function CommerceDemo({
   const lastResponse = newestFirst.find(
     (message) => message.commerce && message.commerce.action !== "basket",
   );
-  const lastProductResponse = newestFirst.find((message) => message.commerce?.products.length);
   const tasks = state.preferences.tasks;
   const visibleContext = useRef<ResultContext | null>(null);
   const resetIndex = newestFirst.findIndex(
     (m) => m.commerce?.shopping_reset || m.commerce?.intent?.intent === "reset",
   );
   const currentTurns = resetIndex < 0 ? newestFirst : newestFirst.slice(0, resetIndex + 1);
+  const lastProductResponse = currentTurns.find((message) => message.commerce?.products.length);
   const lastBatch = currentTurns.find(
     (message) =>
       !message.superseded &&
@@ -657,14 +657,14 @@ export function CommerceDemo({
   }, [draft]);
   useEffect(() => () => controller.current?.abort(), []);
   useEffect(() => {
-    if (!busy) return;
+    if (!busy || storefront) return;
     const started = Date.now();
     const timer = window.setInterval(
       () => setElapsed(Math.floor((Date.now() - started) / 1000)),
       1000,
     );
     return () => clearInterval(timer);
-  }, [busy]);
+  }, [busy, storefront]);
   const savePending = useCallback(
     (value: Pending | null) => {
       inFlight.current = value;
@@ -781,7 +781,7 @@ export function CommerceDemo({
       setStreamText("");
       setStreamCommerce(null);
       landOnReply.current = true;
-      setProgress("Connecting…");
+      setProgress("One moment…");
       setBusy(true);
       setElapsed(0);
       setError("");
@@ -855,7 +855,7 @@ export function CommerceDemo({
                   inFlight.current.following?.length
                 )
                   return;
-                if (event.type === "status") setProgress(event.text);
+                if (event.type === "status" && !storefront) setProgress(event.text);
                 if (event.type === "delta") setStreamText((current) => current + event.text);
                 if (event.type === "commerce") setStreamCommerce(event.commerce);
               },
@@ -919,6 +919,18 @@ export function CommerceDemo({
           savePending(null);
         }
       } catch (cause) {
+        // A dropped stream may already have committed. Replay once with the
+        // exact same session, body and key, including any queued follow-ups.
+        if (
+          !retry &&
+          !controller.current?.signal.aborted &&
+          (cause instanceof TypeError ||
+            (cause instanceof CommerceError &&
+              [502, 503, 504].includes(cause.status) &&
+              !cause.retryAfter))
+        ) {
+          return;
+        }
         if (
           cause instanceof CommerceError &&
           cause.status === 422 &&
@@ -927,7 +939,7 @@ export function CommerceDemo({
           savePending(null);
         setError(
           cause instanceof Error && cause.name === "AbortError"
-            ? "Stopped waiting. Your response may still finish; recover it below."
+            ? "Stopped waiting. Retry to check your reply."
             : cause instanceof Error
               ? cause.message
               : "Could not complete this message. Please retry.",
@@ -974,6 +986,23 @@ export function CommerceDemo({
     setIncoming(undefined);
     void send(incoming);
   }, [initialized, incoming, busy, state.sessionId, pending, send]);
+  const recoveredKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (
+      !initialized ||
+      busy ||
+      error ||
+      lock.current ||
+      mode !== "live" ||
+      !pending ||
+      !state.sessionId ||
+      pending.sessionId !== state.sessionId ||
+      recoveredKey.current === pending.key
+    )
+      return;
+    recoveredKey.current = pending.key;
+    void send(pending.message, pending);
+  }, [initialized, busy, error, mode, pending, state.sessionId, send]);
   const acceptingFollowups = busy && Boolean(pending);
   const composerDisabled =
     ((busy || Boolean(pending)) && !acceptingFollowups) || (mode === "live" && !state.sessionId);
@@ -982,7 +1011,14 @@ export function CommerceDemo({
     .at(-2)?.commerce?.preferences;
   async function reset(remove = true) {
     if (lock.current) return;
-    if (!remove && mode === "live" && state.sessionId && !state.messages.length && !pending) {
+    if (
+      !remove &&
+      mode === "live" &&
+      state.sessionId &&
+      !state.conversationId &&
+      !state.messages.length &&
+      !pending
+    ) {
       resetChatView();
       return;
     }
@@ -1000,6 +1036,8 @@ export function CommerceDemo({
         // if restoring the new one fails.
         setState(EMPTY_CONVERSATION);
         const restored = await connectLive(storefront);
+        if (!remove && state.conversationId && restored.conversationId === state.conversationId)
+          throw new Error("Couldn’t start a new chat. Please try again.");
         setState(restored);
       } else {
         localStorage.removeItem(SAVE_KEY);
@@ -1910,10 +1948,7 @@ export function CommerceDemo({
                                       }
                                       previousGroups={turn.previousGroups}
                                       sort={activeBatch ? resultSort : "relevance"}
-                                      actionable={
-                                        !reply.superseded &&
-                                        (activeBatch || reply === lastProductResponse)
-                                      }
+                                      actionable={activeBatch && !busy}
                                       prioritize={activeBatch}
                                       sample={mode === "sample"}
                                       disabled={busy || Boolean(pending)}
@@ -2180,7 +2215,7 @@ export function CommerceDemo({
                             {pending?.following?.length
                               ? "Your follow-up is queued."
                               : progress || "Connecting to your conversation…"}
-                            {elapsed > 0 && <span>{elapsed}s</span>}
+                            {!storefront && elapsed > 0 && <span>{elapsed}s</span>}
                           </div>
                         )}
                       </article>
@@ -2266,18 +2301,14 @@ export function CommerceDemo({
                       )}
                       {pending && (
                         <button disabled={busy} onClick={() => void send(pending.message, pending)}>
-                          <RotateCcw size={13} /> Retry same message
+                          <RotateCcw size={13} /> Retry
                         </button>
                       )}
                     </div>
                   )}
                   {pending && !busy && !error && (
-                    <div className="commerce-error">
-                      An earlier message may have completed: “
-                      {shopperMessage(pending.message, latestChoices)}”
-                      <button onClick={() => void send(pending.message, pending)}>
-                        <RotateCcw size={13} /> Recover response
-                      </button>
+                    <div role="status" className="chat-progress">
+                      Checking your reply…
                     </div>
                   )}
                   {question && (
