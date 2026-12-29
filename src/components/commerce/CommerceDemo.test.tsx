@@ -2068,3 +2068,35 @@ it("removes old browse actions when the current page has no more items", async (
     0,
   );
 });
+
+it("waits for an in-flight reply with the same key and no warning", async () => {
+  vi.mocked(client.sendLive)
+    .mockRejectedValueOnce(new client.CommerceError("Pending", 409, 0.001))
+    .mockResolvedValueOnce(shoeReply(2, "34.99"));
+  await renderPortal();
+  await submitText("Show shoes");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  });
+  const attempts = vi.mocked(client.sendLive).mock.calls;
+  expect(attempts).toHaveLength(2);
+  expect(attempts[0].slice(0, 2)).toEqual(attempts[1].slice(0, 2));
+  expect(element.querySelector(".commerce-error")).toBeNull();
+  expect(client.startLive).toHaveBeenCalledTimes(1);
+});
+it("lets shoppers dismiss a conflict without replaying or losing the pending operation", async () => {
+  vi.mocked(client.sendLive)
+    .mockRejectedValueOnce(new client.CommerceError("Changed", 409, 0))
+    .mockResolvedValueOnce(shoeReply(2, "34.99"));
+  await renderPortal();
+  await submitText("Show shoes");
+  await act(async () =>
+    element.querySelector<HTMLButtonElement>('[aria-label="Dismiss warning"]')!.click(),
+  );
+  expect(element.querySelector(".commerce-error")).toBeNull();
+  expect(client.sendLive).toHaveBeenCalledTimes(1);
+  await act(async () => button("Retry pending message").click());
+  const attempts = vi.mocked(client.sendLive).mock.calls;
+  expect(attempts).toHaveLength(2);
+  expect(attempts[0].slice(0, 2)).toEqual(attempts[1].slice(0, 2));
+});

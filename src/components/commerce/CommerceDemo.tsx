@@ -168,6 +168,38 @@ function storedSample(): Conversation {
     return EMPTY_CONVERSATION;
   }
 }
+// Only the in-flight conflict carries Retry-After. Keep the operation key and
+// session unchanged so the server can return the already committed response.
+async function checkPending<T>(attempt: () => Promise<T>, signal: AbortSignal) {
+  for (let checks = 0; ; checks++) {
+    signal.throwIfAborted();
+    try {
+      return await attempt();
+    } catch (error) {
+      if (!(
+        error instanceof CommerceError &&
+        error.status === 409 &&
+        error.retryAfter > 0 &&
+        error.retryAfter <= 5 &&
+        checks < 2
+      ))
+        throw error;
+      signal.throwIfAborted();
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          signal.removeEventListener("abort", abort);
+          resolve();
+        }, error.retryAfter * 1000);
+        function abort() {
+          clearTimeout(timer);
+          reject(signal.reason);
+        }
+        signal.addEventListener("abort", abort, { once: true });
+      });
+    }
+  }
+}
+
 export function CommerceDemo({
   storefront,
   homeDepartments,
@@ -217,7 +249,12 @@ export function CommerceDemo({
   const [catalog, setCatalog] = useState<CatalogSummary | null>(null);
   const [incoming, setIncoming] = useState<string>();
   const [initialized, setInitialized] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setErrorText] = useState("");
+  const [dismissed, setDismissed] = useState(false);
+  const setError = useCallback((message: string) => {
+    setErrorText(message);
+    setDismissed(false);
+  }, []);
   const [storageNote, setStorageNote] = useState("");
   const [available, setAvailable] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -607,7 +644,7 @@ export function CommerceDemo({
     return () => {
       disposed = true;
     };
-  }, [storefront, pendingKey, portalUser]);
+  }, [storefront, pendingKey, portalUser, setError]);
   useLayoutEffect(() => {
     const el = thread.current;
     if (!el || (storefront && workspaceView !== "chat") || !followTail.current) return;
@@ -845,24 +882,28 @@ export function CommerceDemo({
                   : operation.cartVariants
                     ? [operation.cartVariants]
                     : [];
-            const result = await sendLive(
-              operation.requestText ?? operation.message,
-              operation.key,
-              (event) => {
-                if (
-                  signal.aborted ||
-                  inFlight.current?.key !== sendingKey ||
-                  inFlight.current.following?.length
-                )
-                  return;
-                if (event.type === "status" && !storefront) setProgress(event.text);
-                if (event.type === "delta") setStreamText((current) => current + event.text);
-                if (event.type === "commerce") setStreamCommerce(event.commerce);
-              },
+            const result = await checkPending(
+              () =>
+                sendLive(
+                  operation.requestText ?? operation.message,
+                  operation.key,
+                  (event) => {
+                    if (
+                      signal.aborted ||
+                      inFlight.current?.key !== sendingKey ||
+                      inFlight.current.following?.length
+                    )
+                      return;
+                    if (event.type === "status" && !storefront) setProgress(event.text);
+                    if (event.type === "delta") setStreamText((current) => current + event.text);
+                    if (event.type === "commerce") setStreamCommerce(event.commerce);
+                  },
+                  signal,
+                  storefront,
+                  state.sessionId,
+                  ...salesOptions,
+                ),
               signal,
-              storefront,
-              state.sessionId,
-              ...salesOptions,
             );
             if (signal.aborted) throw new DOMException("Stopped waiting", "AbortError");
             if (result.commerce.action === "basket" || result.commerce.cart_updated)
@@ -1297,7 +1338,7 @@ export function CommerceDemo({
     const sortedSalesResult =
       salesShortlists &&
       !fromSearch &&
-      /\b(?:compare|add|put|place|stock|offers?|deals?|discounts?|sold out|available (?:size|colou?r|variant))\b/.test(
+      /\b(?:compare|ratings?|rated|reviews?|stars?|add|put|place|stock|offers?|deals?|discounts?|sold out|available (?:size|colou?r|variant))\b/.test(
         normalizedMessage,
       ) &&
       isSalesResultSort(resultSort)
@@ -2269,9 +2310,28 @@ export function CommerceDemo({
                 )}
                 <div className="commerce-composer chat-composer">
                   {error && (
-                    <div className="commerce-error" role="alert">
-                      {error}
-                      {mode === "live" && !busy && (
+                    <div
+                      className={dismissed ? "chat-progress" : "commerce-error"}
+                      role={dismissed ? "group" : "alert"}
+                    >
+                      {!dismissed && (
+                        <>
+                          {error}
+                          <button
+                            type="button"
+                            className="commerce-dismiss"
+                            aria-label="Dismiss warning"
+                            onClick={() => {
+                              if (pending || (mode === "live" && !state.sessionId))
+                                setDismissed(true);
+                              else setError("");
+                            }}
+                          >
+                            <X size={15} />
+                          </button>
+                        </>
+                      )}
+                      {mode === "live" && !busy && (!dismissed || !pending) && (
                         <button
                           onClick={() => {
                             void (async () => {
@@ -2301,7 +2361,7 @@ export function CommerceDemo({
                       )}
                       {pending && (
                         <button disabled={busy} onClick={() => void send(pending.message, pending)}>
-                          <RotateCcw size={13} /> Retry
+                          <RotateCcw size={13} /> {dismissed ? "Retry pending message" : "Retry"}
                         </button>
                       )}
                     </div>

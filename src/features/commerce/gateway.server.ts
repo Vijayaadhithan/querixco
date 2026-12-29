@@ -143,7 +143,9 @@ async function safeResponse(response: Response) {
     403: "You do not have access to this category. Return to your workspace.",
     410: "This request has expired. Start a new conversation.",
     404: "This conversation is no longer available. Start a new conversation.",
-    409: "The previous request may still be processing. Retry the same message shortly.",
+    409: response.headers.has("retry-after")
+      ? "Your reply is still being prepared. Try again shortly."
+      : "This conversation changed. Reopen it before retrying.",
     422: "Please check your message and try again.",
     429: "The demo is busy. Please wait before retrying.",
     503: "The commerce service is temporarily unavailable. You can retry or choose the sample walkthrough.",
